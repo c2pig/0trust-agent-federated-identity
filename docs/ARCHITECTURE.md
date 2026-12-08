@@ -37,7 +37,7 @@ User · untrusted agent runtime · Broker · Gateway · each target domain · ev
 | Real | Emulated / fallback |
 | :-- | :-- |
 | Cloud KMS ES256 signing for delegated tokens, approval tokens and ledger rows (three keys in `kr-agent-p2p`) | Ephemeral P-256 doubles when `KMS_SANDBOX_FALLBACK=true` (CI, Pages fallback; logs a warning in production) |
-| ServiceNow PDI REST calls with a dedicated integration user from Secret Manager | In-memory clone when no credentials, `SERVICENOW_CLONE_ONLY=true`, or the PDI is asleep (warning logged) |
+| ServiceNow PDI REST calls with a dedicated integration user, read at runtime from Secret Manager `afi-servicenow-integration` (Terraform owns the empty secret and the runtime SA's accessor binding; `scripts/set-servicenow-secret.sh` adds the credential with a hidden prompt, so it never passes through tfvars, CI or chat, and rotation needs no apply or redeploy) | In-memory clone when no credentials, `SERVICENOW_CLONE_ONLY=true`, or the PDI is asleep (warning logged) |
 | JWKS endpoint for delegated tokens | Oracle ERP is always an emulated clone (the source of truth for this lab) |
 | Hash-chained, signed ledger, Merkle-sealed batches, reconciler | Write-once archive is an Object Lock emulation in release 1; R2 Object Lock in release 2 |
 | Vertex AI Agent Engine agent with Agent Identity (release 2) | Sandbox Agent Identity: a test-signed JWT with a SPIFFE-style subject (`SandboxAgentIdentity`) |

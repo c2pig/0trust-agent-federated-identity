@@ -68,9 +68,3 @@ variable "servicenow_instance_url" {
   default     = "https://dev500636.service-now.com"
   description = "ServiceNow PDI base URL (workflow layer). Credentials come only from Secret Manager."
 }
-
-variable "servicenow_secret_id" {
-  type        = string
-  default     = ""
-  description = "Secret Manager secret ID holding the dedicated ServiceNow integration user credentials (JSON). Empty = clone fallback."
-}
