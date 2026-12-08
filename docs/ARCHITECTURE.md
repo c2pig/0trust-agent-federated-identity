@@ -53,3 +53,7 @@ Release 1 (this repo, first deploy): stages 1 to 6 end to end on the sandbox Age
 
 ## Known limits of release 1
 Policies are TypeScript rules, not Rego yet. Sandbox signer keys are per instance, so a Pages-fallback session spanning isolate restarts fails ledger verification. The ledger lives in the session state (1 hour), not a permanent Firestore collection.
+
+## Operations
+- `GET /api/agent-federated-identity/status` reports, per instance, which parts run for real and which on doubles: the three signer modes, the Agent Identity verifier, ServiceNow (`pdi` or `clone`) and the Cloud Run revision. It returns modes only, never key material or credentials.
+- `npm run smoke -- <base-url> [--expect-kms]` runs the same M1 to M4 flow as `tests/missions.test.ts` over HTTP (shared code in `tests/missionFlow.ts`) and prints a pass/fail table. Direct Cloud Run needs `LAB_ROUTER_SECRET` in the environment; `new-lab.0trust.dev` needs `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` (an Access service token). Use it after every deploy instead of a hand-written check.

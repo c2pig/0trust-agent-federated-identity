@@ -14,6 +14,23 @@ const SCENARIO_IDS = new Set(AGENT_SCENARIOS.map((s) => s.id));
 const USERS = new Set(['maya', 'devon']);
 const APPROVERS = new Set(['sam', 'priya', 'maya']);
 
+export interface RuntimeStatus {
+  lab: string;
+  revision: string;
+  signers: { token: string; approval: string; ledger: string };
+  agentIdentity: string;
+  serviceNow: 'pdi' | 'clone';
+  allReal: boolean;
+}
+
+export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promise<RuntimeStatus> {
+  const [token, approval, ledger] = await Promise.all([deps.signers.token.getMode(), deps.signers.approval.getMode(), deps.signers.ledger.getMode()]);
+  const serviceNow = env.SERVICENOW_CLONE_ONLY !== 'true' && Boolean(env.SERVICENOW_CREDENTIALS && env.SERVICENOW_INSTANCE_URL) ? 'pdi' : 'clone';
+  const revision = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.K_REVISION ?? 'local';
+  const kmsReal = [token, approval, ledger].every((m) => m === 'gcp-cloud-kms');
+  return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi' };
+}
+
 /** One request handler shared by the Cloud Run (Hono) origin and the Cloudflare Pages Functions fallback. */
 export async function handleAfiRequest(request: Request, env: AfiRuntimeEnv, makeDeps: DepsFactory): Promise<Response> {
   const url = new URL(request.url);
@@ -30,6 +47,8 @@ export async function handleAfiRequest(request: Request, env: AfiRuntimeEnv, mak
   }
   // Public key endpoint for delegated tokens (ServiceNow, the Oracle clone and the gateway fetch this).
   if (method === 'GET' && path === '/.well-known/jwks.json') return Response.json({ keys: [await deps.signers.token.getJwk()] }, { headers: { 'Cache-Control': 'public, max-age=300' } });
+  // Operator view: which parts run for real and which run on doubles. Modes only, never key material or credentials.
+  if (method === 'GET' && path === '/status') return Response.json(await runtimeStatus(env, deps), { headers: NO_STORE });
   if (method === 'GET' && path === '/scenarios') return Response.json({ scenarios: AGENT_SCENARIOS, insider: INSIDER_ACTIONS }, { headers: NO_STORE });
   if (method !== 'POST') return Response.json({ error: 'NOT_FOUND', path }, { status: 404 });
 

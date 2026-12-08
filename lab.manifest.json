@@ -25,6 +25,7 @@
     "/api/agent-federated-identity/approval/replay",
     "/api/agent-federated-identity/insider",
     "/api/agent-federated-identity/audit",
+    "/api/agent-federated-identity/status",
     "/api/agent-federated-identity/.well-known/jwks.json"
   ],
   "kvPrefixes": ["lab:agent-federated-identity:"],

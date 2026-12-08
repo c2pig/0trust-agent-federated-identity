@@ -12,6 +12,7 @@ risky steps wait for a human approval that cannot be misled, and an auditor veri
 npm ci
 npm test
 npm run dev        # SPA on :5188, API on :6188
+npm run smoke -- <base-url> [--expect-kms]   # live M1-M4 check against a deployed origin (see docs/ARCHITECTURE.md#operations)
 ```
 
 Needs the `@c2pig/*` workspace packages from `c2pig/0trust.dev` (see `.github/workflows/ci.yml`).

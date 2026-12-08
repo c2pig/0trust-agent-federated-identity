@@ -15,5 +15,5 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["server", "services", "functions", "tests"]
+  "include": ["server", "services", "functions", "tests", "scripts"]
 }

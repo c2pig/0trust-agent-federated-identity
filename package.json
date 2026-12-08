@@ -12,7 +12,8 @@
     "build": "npm run typecheck && vite build && npm run build:server",
     "build:server": "esbuild server/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist-server/index.mjs",
     "test": "node --test tests/*.test.ts",
-    "preview": "vite preview --host 0.0.0.0 --port 4188"
+    "preview": "vite preview --host 0.0.0.0 --port 4188",
+    "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
     "@c2pig/lab-contracts": "^0.1.0",
