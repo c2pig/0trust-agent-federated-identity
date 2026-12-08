@@ -140,10 +140,34 @@ module "cloud_run_lab" {
     var.otlp_endpoint != "" ? { OTLP_ENDPOINT = var.otlp_endpoint } : {}
   )
 
-  secret_env_vars = merge(
-    var.otlp_auth_header_secret_id != "" ? { OTLP_AUTH_HEADER = var.otlp_auth_header_secret_id } : {},
-    var.servicenow_secret_id != "" ? { SERVICENOW_CREDENTIALS = var.servicenow_secret_id } : {}
-  )
+  secret_env_vars = var.otlp_auth_header_secret_id != "" ? { OTLP_AUTH_HEADER = var.otlp_auth_header_secret_id } : {}
+}
+
+# ==============================================================================
+# ServiceNow integration user (workflow layer). Terraform owns only the empty secret and the runtime's read access.
+# The credential itself is added out of band with scripts/set-servicenow-secret.sh (never through tfvars, chat or CI),
+# and the app reads `latest` at runtime, so adding or rotating it needs no apply and no redeploy. No version = clone.
+# ==============================================================================
+resource "google_secret_manager_secret" "servicenow_integration" {
+  project   = var.gcp_project_id
+  secret_id = "afi-servicenow-integration"
+
+  replication {
+    auto {}
+  }
+
+  labels = {
+    managed-by  = "terraform"
+    environment = var.environment
+    lab         = "agent-federated-identity"
+  }
+}
+
+resource "google_secret_manager_secret_iam_member" "runtime_servicenow_reader" {
+  project   = var.gcp_project_id
+  secret_id = google_secret_manager_secret.servicenow_integration.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${module.cloud_run_lab.service_account_email}"
 }
 
 # Keyless (SA IAM) access, scoped to this lab's runtime service account only (sign + read public key).

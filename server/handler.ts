@@ -5,6 +5,8 @@ import {
   sealNow, unrevoke, updatePolicies, type AfiEnv, type EngineDeps, type PolicyPatch
 } from './engine/afiEngine.ts';
 
+import { resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
+
 export type AfiRuntimeEnv = BaseCloudRunEnv & AfiEnv;
 export type DepsFactory = (env: AfiRuntimeEnv) => EngineDeps;
 
@@ -25,7 +27,7 @@ export interface RuntimeStatus {
 
 export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promise<RuntimeStatus> {
   const [token, approval, ledger] = await Promise.all([deps.signers.token.getMode(), deps.signers.approval.getMode(), deps.signers.ledger.getMode()]);
-  const serviceNow = env.SERVICENOW_CLONE_ONLY !== 'true' && Boolean(env.SERVICENOW_CREDENTIALS && env.SERVICENOW_INSTANCE_URL) ? 'pdi' : 'clone';
+  const serviceNow = (await resolveServiceNowCredentials(env, deps.fetchImpl)) ? 'pdi' : 'clone';
   const revision = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.K_REVISION ?? 'local';
   const kmsReal = [token, approval, ledger].every((m) => m === 'gcp-cloud-kms');
   return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi' };

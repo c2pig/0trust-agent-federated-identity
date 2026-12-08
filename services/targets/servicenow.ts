@@ -1,12 +1,62 @@
+import { getGcpAccessToken, type GcpAuthEnv } from '@c2pig/lab-runtime';
+
 /** ServiceNow workflow layer: the real PDI when an integration user is configured, otherwise the in-memory clone. */
-export interface ServiceNowEnv {
+export interface ServiceNowEnv extends GcpAuthEnv {
   SERVICENOW_INSTANCE_URL?: string;
-  /** JSON {"user": "...", "password": "..."} from Secret Manager (a dedicated integration user, never an admin). */
+  /** Local development only: JSON {"user": "...", "password": "..."}. In Cloud Run the app reads Secret Manager instead. */
   SERVICENOW_CREDENTIALS?: string;
   /** "true" forces the clone (CI, tests, Pages fallback). */
   SERVICENOW_CLONE_ONLY?: string;
+  GCP_PROJECT_ID?: string;
 }
 export interface SnCreateResult { number: string; system: 'servicenow-pdi' | 'servicenow-clone' }
+interface SnCredentials { user: string; password: string }
+
+/**
+ * Secret Manager secret that holds the dedicated integration user (created empty by infra/terraform; KB adds a version with
+ * scripts/set-servicenow-secret.sh). Read at runtime, so a new or rotated credential needs no apply and no redeploy.
+ */
+export const SERVICENOW_SECRET_ID = 'afi-servicenow-integration';
+const CACHE_MS = 5 * 60_000;
+let cache: { at: number; creds: SnCredentials | null } | null = null;
+
+export function resetServiceNowCache() {
+  cache = null;
+}
+
+function parseCreds(raw: string | undefined): SnCredentials | null {
+  if (!raw) return null;
+  try {
+    const c = JSON.parse(raw) as Partial<SnCredentials>;
+    return typeof c.user === 'string' && c.user && typeof c.password === 'string' && c.password ? { user: c.user, password: c.password } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves the integration user: env (local dev) first, then Secret Manager `latest`. Cached for 5 minutes, misses included. */
+export async function resolveServiceNowCredentials(env: ServiceNowEnv, fetchImpl: typeof fetch = fetch): Promise<SnCredentials | null> {
+  if (env.SERVICENOW_CLONE_ONLY === 'true' || !env.SERVICENOW_INSTANCE_URL) return null;
+  const fromEnv = parseCreds(env.SERVICENOW_CREDENTIALS);
+  if (fromEnv) return fromEnv;
+  if (!env.GCP_PROJECT_ID) return null;
+  if (cache && Date.now() - cache.at < CACHE_MS) return cache.creds;
+  let creds: SnCredentials | null = null;
+  try {
+    const token = await getGcpAccessToken(env);
+    if (token) {
+      const url = `https://secretmanager.googleapis.com/v1/projects/${env.GCP_PROJECT_ID}/secrets/${SERVICENOW_SECRET_ID}/versions/latest:access`;
+      const res = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
+      // 404 = no version added yet: stay on the clone quietly.
+      if (res.ok) creds = parseCreds(atob(((await res.json()) as { payload?: { data?: string } }).payload?.data ?? ''));
+      else if (res.status !== 404) console.warn(`[servicenow] Secret Manager read failed: HTTP ${res.status}; using clone`);
+    }
+  } catch (err) {
+    console.warn('[servicenow] Secret Manager unreachable, using clone:', err instanceof Error ? err.message : 'unknown');
+  }
+  cache = { at: Date.now(), creds };
+  return creds;
+}
 
 let counter = 1000;
 export async function createServiceNowRecord(
@@ -16,9 +66,9 @@ export async function createServiceNowRecord(
   fetchImpl: typeof fetch = fetch
 ): Promise<SnCreateResult> {
   const clone = (): SnCreateResult => ({ number: `${table === 'sc_request' ? 'REQ' : 'TASK'}${String(++counter).padStart(7, '0')}`, system: 'servicenow-clone' });
-  if (env.SERVICENOW_CLONE_ONLY === 'true' || !env.SERVICENOW_CREDENTIALS || !env.SERVICENOW_INSTANCE_URL) return clone();
+  const creds = await resolveServiceNowCredentials(env, fetchImpl);
+  if (!creds || !env.SERVICENOW_INSTANCE_URL) return clone();
   try {
-    const creds = JSON.parse(env.SERVICENOW_CREDENTIALS) as { user: string; password: string };
     const res = await fetchImpl(`${env.SERVICENOW_INSTANCE_URL.replace(/\/$/, '')}/api/now/table/${table}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Basic ${btoa(`${creds.user}:${creds.password}`)}` },

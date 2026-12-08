@@ -19,3 +19,8 @@ output "kms_approval_key_version" {
 output "kms_ledger_key_version" {
   value = local.ledger_key_version_id
 }
+
+output "servicenow_secret_id" {
+  value       = google_secret_manager_secret.servicenow_integration.secret_id
+  description = "Add the integration user with scripts/set-servicenow-secret.sh; the app picks it up within 5 minutes."
+}
