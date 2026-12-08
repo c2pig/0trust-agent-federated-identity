@@ -6,9 +6,13 @@ provider "google" {
 }
 
 locals {
-  token_key_version_id    = "${google_kms_crypto_key.delegated_token_signer.id}/cryptoKeyVersions/1"
-  approval_key_version_id = "${google_kms_crypto_key.approval_signer.id}/cryptoKeyVersions/1"
-  ledger_key_version_id   = "${google_kms_crypto_key.ledger_signer.id}/cryptoKeyVersions/1"
+  # One ES256 key per purpose (separate IAM and blast radius). Map key = output and env suffix.
+  signing_keys = {
+    token    = "key-delegated-token-es256"
+    approval = "key-approval-es256"
+    ledger   = "key-ledger-es256"
+  }
+  key_version_ids = { for k, key in google_kms_crypto_key.signer : k => "${key.id}/cryptoKeyVersions/1" }
 }
 
 # ==============================================================================
@@ -58,8 +62,10 @@ resource "google_kms_key_ring" "agent_federated_identity" {
   depends_on = [google_project_service.lab_apis]
 }
 
-resource "google_kms_crypto_key" "delegated_token_signer" {
-  name     = "key-delegated-token-es256"
+resource "google_kms_crypto_key" "signer" {
+  for_each = local.signing_keys
+
+  name     = each.value
   key_ring = google_kms_key_ring.agent_federated_identity.id
   purpose  = "ASYMMETRIC_SIGN"
 
@@ -75,38 +81,39 @@ resource "google_kms_crypto_key" "delegated_token_signer" {
   }
 }
 
-resource "google_kms_crypto_key" "approval_signer" {
-  name     = "key-approval-es256"
-  key_ring = google_kms_key_ring.agent_federated_identity.id
-  purpose  = "ASYMMETRIC_SIGN"
-
-  version_template {
-    algorithm        = "EC_SIGN_P256_SHA256"
-    protection_level = "SOFTWARE"
-  }
-
-  labels = {
-    managed-by  = "terraform"
-    environment = var.environment
-    lab         = "agent-federated-identity"
-  }
+# Keys and grants were separate resources before; these keep state in place (no destroy, no re-create).
+moved {
+  from = google_kms_crypto_key.delegated_token_signer
+  to   = google_kms_crypto_key.signer["token"]
+}
+moved {
+  from = google_kms_crypto_key.approval_signer
+  to   = google_kms_crypto_key.signer["approval"]
+}
+moved {
+  from = google_kms_crypto_key.ledger_signer
+  to   = google_kms_crypto_key.signer["ledger"]
+}
+moved {
+  from = google_kms_crypto_key_iam_member.runtime_token_signer
+  to   = google_kms_crypto_key_iam_member.runtime_signer["token"]
+}
+moved {
+  from = google_kms_crypto_key_iam_member.runtime_approval_signer
+  to   = google_kms_crypto_key_iam_member.runtime_signer["approval"]
+}
+moved {
+  from = google_kms_crypto_key_iam_member.runtime_ledger_signer
+  to   = google_kms_crypto_key_iam_member.runtime_signer["ledger"]
 }
 
-resource "google_kms_crypto_key" "ledger_signer" {
-  name     = "key-ledger-es256"
-  key_ring = google_kms_key_ring.agent_federated_identity.id
-  purpose  = "ASYMMETRIC_SIGN"
+# Keyless (SA IAM) access, scoped to this lab's runtime service account only (sign + read public key).
+resource "google_kms_crypto_key_iam_member" "runtime_signer" {
+  for_each = local.signing_keys
 
-  version_template {
-    algorithm        = "EC_SIGN_P256_SHA256"
-    protection_level = "SOFTWARE"
-  }
-
-  labels = {
-    managed-by  = "terraform"
-    environment = var.environment
-    lab         = "agent-federated-identity"
-  }
+  crypto_key_id = google_kms_crypto_key.signer[each.key].id
+  role          = "roles/cloudkms.signerVerifier"
+  member        = "serviceAccount:${module.cloud_run_lab.service_account_email}"
 }
 
 # ==============================================================================
@@ -131,9 +138,9 @@ module "cloud_run_lab" {
       GCP_PROJECT_ID                  = var.gcp_project_id
       GCP_REGION                      = var.gcp_region
       SERVICENOW_INSTANCE_URL         = var.servicenow_instance_url
-      GCP_KMS_TOKEN_KEY_VERSION       = local.token_key_version_id
-      GCP_KMS_APPROVAL_KEY_VERSION    = local.approval_key_version_id
-      GCP_KMS_LEDGER_KEY_VERSION      = local.ledger_key_version_id
+      GCP_KMS_TOKEN_KEY_VERSION       = local.key_version_ids["token"]
+      GCP_KMS_APPROVAL_KEY_VERSION    = local.key_version_ids["approval"]
+      GCP_KMS_LEDGER_KEY_VERSION      = local.key_version_ids["ledger"]
       KMS_SANDBOX_FALLBACK            = "false"
       AGENT_IDENTITY_SANDBOX_FALLBACK = "true"
     },
@@ -168,23 +175,4 @@ resource "google_secret_manager_secret_iam_member" "runtime_servicenow_reader" {
   secret_id = google_secret_manager_secret.servicenow_integration.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${module.cloud_run_lab.service_account_email}"
-}
-
-# Keyless (SA IAM) access, scoped to this lab's runtime service account only (sign + read public key).
-resource "google_kms_crypto_key_iam_member" "runtime_token_signer" {
-  crypto_key_id = google_kms_crypto_key.delegated_token_signer.id
-  role          = "roles/cloudkms.signerVerifier"
-  member        = "serviceAccount:${module.cloud_run_lab.service_account_email}"
-}
-
-resource "google_kms_crypto_key_iam_member" "runtime_approval_signer" {
-  crypto_key_id = google_kms_crypto_key.approval_signer.id
-  role          = "roles/cloudkms.signerVerifier"
-  member        = "serviceAccount:${module.cloud_run_lab.service_account_email}"
-}
-
-resource "google_kms_crypto_key_iam_member" "runtime_ledger_signer" {
-  crypto_key_id = google_kms_crypto_key.ledger_signer.id
-  role          = "roles/cloudkms.signerVerifier"
-  member        = "serviceAccount:${module.cloud_run_lab.service_account_email}"
 }
