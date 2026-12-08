@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-server
+dist-mcp-gateway
+dist-mcp-erp-server
+.wrangler
+.dev.vars
+.env
+*.local
+.DS_Store
+.terraform
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*

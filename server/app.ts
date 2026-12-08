@@ -1,0 +1,38 @@
+import { createBaseLabApp, verifyRouterSecret, type StateStore } from '@c2pig/lab-runtime';
+import { API_PREFIX } from '../src/contracts/afiContract.ts';
+import { handleAfiRequest, type AfiRuntimeEnv } from './handler.ts';
+import { createRuntime, toDeps } from './engine/runtime.ts';
+
+export { verifyRouterSecret };
+export type CloudRunEnv = AfiRuntimeEnv;
+
+const runtimeExtras = (): Partial<CloudRunEnv> => ({
+  GCP_PROJECT_ID: process.env.GCP_PROJECT_ID,
+  GCP_KMS_TOKEN_KEY_VERSION: process.env.GCP_KMS_TOKEN_KEY_VERSION,
+  GCP_KMS_APPROVAL_KEY_VERSION: process.env.GCP_KMS_APPROVAL_KEY_VERSION,
+  GCP_KMS_LEDGER_KEY_VERSION: process.env.GCP_KMS_LEDGER_KEY_VERSION,
+  KMS_SANDBOX_FALLBACK: process.env.KMS_SANDBOX_FALLBACK,
+  AGENT_IDENTITY_SANDBOX_FALLBACK: process.env.AGENT_IDENTITY_SANDBOX_FALLBACK,
+  SERVICENOW_INSTANCE_URL: process.env.SERVICENOW_INSTANCE_URL,
+  SERVICENOW_CREDENTIALS: process.env.SERVICENOW_CREDENTIALS,
+  SERVICENOW_CLONE_ONLY: process.env.SERVICENOW_CLONE_ONLY
+});
+
+export function createCloudRunApp(options?: { env?: CloudRunEnv; kv?: StateStore; fetchImpl?: typeof fetch }) {
+  const rtEnv = options?.env ?? (runtimeExtras() as CloudRunEnv);
+  const rt = createRuntime(rtEnv);
+  if (!options?.env && process.env.GCP_KMS_TOKEN_KEY_VERSION) {
+    void rt.signers.token.getMode().then((m) => console.log(`[agent-federated-identity] token signer mode: ${m}`));
+    void rt.signers.ledger.getMode().then((m) => console.log(`[agent-federated-identity] ledger signer mode: ${m}`));
+  }
+  return createBaseLabApp<CloudRunEnv>({
+    labSlug: 'agent-federated-identity',
+    env: options?.env,
+    kv: options?.kv,
+    extraEnv: runtimeExtras(),
+    registerRoutes(app, wrap) {
+      const handler = wrap(({ request, env }) => handleAfiRequest(request, env, (e) => toDeps(rt, e, options?.fetchImpl)));
+      app.all(`${API_PREFIX}/*`, handler);
+    }
+  });
+}
