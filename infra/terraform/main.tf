@@ -122,7 +122,8 @@ resource "google_kms_crypto_key_iam_member" "runtime_signer" {
 # lab_slug "agent-federated-identity" -> SA sa-lab-agent-p2p, Firestore keys lab:agent-federated-identity:<sid> (1h TTL).
 # ==============================================================================
 module "cloud_run_lab" {
-  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloud-run-lab?ref=v1.1.0"
+  # Pinned to the merge commit of managed-infrastructure #74 (v1.1.0 + ignore deploy-stamped labels and client fields).
+  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloud-run-lab?ref=344d99207b45363da4d58bc752ae7bbd4ecaefc7"
 
   gcp_project_id                 = var.gcp_project_id
   gcp_region                     = var.gcp_region
