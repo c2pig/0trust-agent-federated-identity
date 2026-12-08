@@ -24,7 +24,7 @@ jobs:
     with:
       lab_slug: agent-federated-identity
       pages_project_name: 0trust-agent-federated-identity
-      cloud_run_service: zerotrust-lab-agent-federated-identity
+      cloud_run_service: zerotrust-lab-agent-p2p
       enable_sync_to_hub: false
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

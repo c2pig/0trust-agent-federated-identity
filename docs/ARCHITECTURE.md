@@ -8,7 +8,7 @@
  Maya/Devon/Sam/Priya/Lee ─ Okta (Entra alt) ─▶ Cloudflare Access ─▶ 0trust-lab-router ─▶ Pages SPA (Split View)
                                                                   │ /api/agent-federated-identity/*
                                                                   ▼
- Cloud Run zerotrust-lab-agent-federated-identity (min=0, SA sa-lab-agent-federated-identity)
+ Cloud Run zerotrust-lab-agent-p2p (min=0, SA sa-lab-agent-p2p; short GCP slug agent-p2p)
   ┌ Agent runtime   Release 1: deterministic planner + sandbox Agent Identity    Release 2: Vertex AI Agent Engine (Agent Identity)
   ├ Broker          RFC 8693 exchange: user entitlement ∩ agent ceiling ∩ task need; 5 min; KMS ES256; /.well-known/jwks.json
   ├ Gateway         verify sig, aud, scope, limits, revocation (root sid) ─▶ SoD ─▶ risk gate ─▶ target

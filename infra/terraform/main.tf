@@ -110,16 +110,16 @@ resource "google_kms_crypto_key" "ledger_signer" {
 }
 
 # ==============================================================================
-# Plane 2 · Broker, Gateway, Approval, Ledger, ServiceNow and Oracle API (zerotrust-lab-agent-federated-identity · min=0)
+# Plane 2 · Broker, Gateway, Approval, Ledger, ServiceNow and Oracle API (zerotrust-lab-agent-p2p · min=0)
 # Entry service called by 0trust-lab-router (CLOUD_RUN_ORIGIN_AGENT_FEDERATED_IDENTITY).
-# lab_slug "agent-federated-identity" -> SA sa-lab-agent-federated-identity, Firestore keys lab:agent-federated-identity:<sid> (1h TTL).
+# lab_slug "agent-federated-identity" -> SA sa-lab-agent-p2p, Firestore keys lab:agent-federated-identity:<sid> (1h TTL).
 # ==============================================================================
 module "cloud_run_lab" {
   source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloud-run-lab?ref=v1.1.0"
 
   gcp_project_id                 = var.gcp_project_id
   gcp_region                     = var.gcp_region
-  lab_slug                       = "agent-federated-identity"
+  lab_slug                       = "agent-p2p" # GCP names (service, SA, KMS ring) use the short slug: the module caps lab_slug at 23 chars
   image                          = var.cloud_run_image
   environment                    = var.environment
   firestore_collection           = var.firestore_collection
@@ -128,13 +128,13 @@ module "cloud_run_lab" {
 
   plain_env_vars = merge(
     {
-      GCP_PROJECT_ID           = var.gcp_project_id
-      GCP_REGION               = var.gcp_region
-      SERVICENOW_INSTANCE_URL  = var.servicenow_instance_url
-      GCP_KMS_TOKEN_KEY_VERSION    = local.token_key_version_id
-      GCP_KMS_APPROVAL_KEY_VERSION = local.approval_key_version_id
-      GCP_KMS_LEDGER_KEY_VERSION   = local.ledger_key_version_id
-      KMS_SANDBOX_FALLBACK         = "false"
+      GCP_PROJECT_ID                  = var.gcp_project_id
+      GCP_REGION                      = var.gcp_region
+      SERVICENOW_INSTANCE_URL         = var.servicenow_instance_url
+      GCP_KMS_TOKEN_KEY_VERSION       = local.token_key_version_id
+      GCP_KMS_APPROVAL_KEY_VERSION    = local.approval_key_version_id
+      GCP_KMS_LEDGER_KEY_VERSION      = local.ledger_key_version_id
+      KMS_SANDBOX_FALLBACK            = "false"
       AGENT_IDENTITY_SANDBOX_FALLBACK = "true"
     },
     var.otlp_endpoint != "" ? { OTLP_ENDPOINT = var.otlp_endpoint } : {}

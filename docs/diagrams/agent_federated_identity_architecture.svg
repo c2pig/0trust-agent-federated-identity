@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 760" font-family="Inter, system-ui, -apple-system, sans-serif">
 <rect width="1180" height="760" fill="#f8fafc" />
 <text x="36" y="40" fill="#0f172a" font-size="20" font-weight="700">Agent Federated Identity (Procure-to-Pay) — Workbench 5 Architecture</text>
-<text x="36" y="62" fill="#64748b" font-size="12.5">Route: new-lab.0trust.dev/agent-federated-identity · Repo: c2pig/0trust-agent-federated-identity · Cloud Run zerotrust-lab-agent-federated-identity (min=0)</text>
+<text x="36" y="62" fill="#64748b" font-size="12.5">Route: new-lab.0trust.dev/agent-federated-identity · Repo: c2pig/0trust-agent-federated-identity · Cloud Run zerotrust-lab-agent-p2p (min=0)</text>
 <rect x="36" y="82" width="1108" height="58" rx="10" fill="#0f172a" stroke="#0f172a" stroke-width="1.5" />
 <text x="52" y="106" fill="#ffffff" font-size="13" font-weight="700">Plane 1 · Edge Zero Trust front door (Zone 1)</text>
 <text x="52" y="126" fill="#94a3b8" font-size="11">Okta (Entra alt) → Cloudflare Access → 0trust-lab-router → Pages SPA: left Procurement Desk | right Agent Control Plane</text>

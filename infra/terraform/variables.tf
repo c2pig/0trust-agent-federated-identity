@@ -32,7 +32,7 @@ variable "gcp_region" {
 
 variable "cloud_run_image" {
   type        = string
-  description = "Container image URI for zerotrust-lab-agent-federated-identity."
+  description = "Container image URI for zerotrust-lab-agent-p2p."
 }
 
 variable "firestore_collection" {
