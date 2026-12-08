@@ -19,6 +19,9 @@
                                   ▼  Firestore lab:agent-federated-identity:<sid> (1h TTL) · Grafana OTLP (operations only)
 ```
 
+## Code layout
+`server/engine/` has one module per component in the diagram above: `core.ts` (session state, context, audit emit, mission scoring), `controlPlane.ts` (right pane), `broker.ts`, `gateway.ts`, `scenarios.ts` (left pane), `approval.ts` and `evidence.ts`. `afiEngine.ts` re-exports them for the handler. `services/` holds the adapters (KMS signer, Agent Identity, ledger, ServiceNow).
+
 ## Zones and trust boundaries
 User · untrusted agent runtime · Broker · Gateway · each target domain · evidence store · auditor (read-only). The agent holds no target credentials and no KMS or ledger access; it reaches the Broker and Gateway only. Targets are reachable only through the Gateway.
 
