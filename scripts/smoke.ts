@@ -34,9 +34,16 @@ const caller = (sid: string): Caller => async (method, path, body) => {
     body: body ? JSON.stringify({ session_id: sid, ...body }) : undefined,
     signal: AbortSignal.timeout(30_000)
   });
-  const code = res.headers.get('content-type')?.includes('json') ? ((await res.clone().json()) as { outcomeCode?: string }).outcomeCode ?? '' : '';
+  // Read the body exactly once and hand back a fresh Response: cloning a streamed body proved flaky against the live origin.
+  const text = await res.text();
+  let code = '';
+  try {
+    code = (JSON.parse(text) as { outcomeCode?: string }).outcomeCode ?? '';
+  } catch {
+    code = text ? '(non-JSON body)' : '';
+  }
   console.log(`  ${method.padEnd(4)} ${path.padEnd(22)} ${String(res.status).padEnd(4)} ${code}`);
-  return res;
+  return new Response(text, { status: res.status, headers: res.headers });
 };
 
 const results: Array<[string, boolean, string]> = [];
