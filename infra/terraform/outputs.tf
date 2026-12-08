@@ -8,16 +8,16 @@ output "cloud_run_service_url" {
 }
 
 output "kms_token_key_version" {
-  value       = local.token_key_version_id
+  value       = local.key_version_ids["token"]
   description = "KMS key version that signs Broker delegated tokens."
 }
 
 output "kms_approval_key_version" {
-  value = local.approval_key_version_id
+  value = local.key_version_ids["approval"]
 }
 
 output "kms_ledger_key_version" {
-  value = local.ledger_key_version_id
+  value = local.key_version_ids["ledger"]
 }
 
 output "servicenow_secret_id" {
