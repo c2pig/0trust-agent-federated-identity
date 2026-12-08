@@ -7,69 +7,15 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Shared lab CI: installs the same published @c2pig/* packages the deploy uses (package-lock), then typecheck,
+# unit + M1-M4 mission tests (offline doubles), build, and terraform fmt/pinning/validate (public modules, no token).
 jobs:
-  test-and-build:
-    name: Typecheck, Test, Build & Terraform Validate
-    runs-on: ubuntu-latest
+  ci:
     permissions:
       contents: read
       packages: read
-    steps:
-      - name: Harden Runner (Egress Audit)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          egress-policy: audit
-
-      - name: Checkout SASE, Data & SecOps repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - name: Checkout @c2pig/* workspace packages from 0trust.dev
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          repository: c2pig/0trust.dev
-          path: .0trust-dev
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '22'
-
-      - name: Install & build @c2pig/* workspace packages
-        run: |
-          npm --prefix .0trust-dev ci --no-audit --no-fund
-          npm --prefix .0trust-dev run build:packages
-          ln -s "$PWD/.0trust-dev/node_modules" "$PWD/node_modules"
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Run unit & M1–M4 E2E tests (offline doubles)
-        env:
-          KMS_SANDBOX_FALLBACK: "true"
-          AGENT_IDENTITY_SANDBOX_FALLBACK: "true"
-          SERVICENOW_CLONE_ONLY: "true"
-        run: node --test tests/*.test.ts
-
-      - name: Build production SPA & Cloud Run server bundle
-        run: npm run build
-
-      - name: Setup Terraform & validate infra/terraform
-        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: '1.11.4'
-
-      - name: Terraform fmt & validate
-        env:
-          TF_GIT_TOKEN: ${{ secrets.HUB_DISPATCH_TOKEN }}
-        run: |
-          terraform -chdir=infra/terraform fmt -check
-          if [ -n "$TF_GIT_TOKEN" ]; then
-            git config --global url."https://x-access-token:${TF_GIT_TOKEN}@github.com/".insteadOf "https://github.com/"
-            terraform -chdir=infra/terraform init -backend=false -no-color
-            terraform -chdir=infra/terraform validate -no-color
-          else
-            echo "Skipping remote private module init (HUB_DISPATCH_TOKEN not provided in fork/untrusted context)."
-          fi
+    uses: c2pig/0trust.dev/.github/workflows/reusable-lab-ci.yml@2ecb679b6da728f843c057116fd6e34e5204208d # main
