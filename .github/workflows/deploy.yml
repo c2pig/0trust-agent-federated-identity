@@ -1,0 +1,36 @@
+name: Deploy 0trust-agent-federated-identity (CF Pages SPA + GCP Cloud Run API)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: "deploy-0trust-agent-federated-identity"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      deployments: write
+      id-token: write
+      packages: read
+    uses: c2pig/0trust.dev/.github/workflows/reusable-lab-deploy.yml@a69c5c0c46399cc6507291f4c111dfec526dd5fc # main
+    with:
+      lab_slug: agent-federated-identity
+      pages_project_name: 0trust-agent-federated-identity
+      cloud_run_service: zerotrust-lab-agent-federated-identity
+      enable_sync_to_hub: false
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+      GCP_DEPLOYER_SA: ${{ secrets.GCP_DEPLOYER_SA }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      NPM_PACKAGES_TOKEN: ${{ secrets.NPM_PACKAGES_TOKEN }}
+      HUB_DISPATCH_TOKEN: ${{ secrets.HUB_DISPATCH_TOKEN }}

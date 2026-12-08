@@ -1,0 +1,40 @@
+{
+  "id": "agent-federated-identity",
+  "title": "Agent Federated Identity: Procure-to-Pay",
+  "domainLabel": "Agent Federated Identity",
+  "description": "Give a procurement agent an attested identity, federate it into ServiceNow and Oracle with 5-minute on-behalf-of tokens, hold risky steps for human approval that cannot be misled, and prove it all to an auditor with a signed, tamper-evident ledger.",
+  "repo": "c2pig/0trust-agent-federated-identity",
+  "routePath": "/agent-federated-identity",
+  "apiPrefix": "/api/agent-federated-identity",
+  "standaloneUrl": "https://new-lab.0trust.dev/agent-federated-identity",
+  "localDevPort": 5188,
+  "archetype": "A+B+C",
+  "seats": [
+    { "id": "desk", "persona": "Maya Tan / Devon Park / Sam Lee / Priya Nair / Lee Ortega", "roleLabel": "Procurement Desk · Task Screen", "appLabel": "Agent chat + ServiceNow + Oracle ERP + approver inbox" },
+    { "id": "sec", "persona": "Agent IAM and Security Owner (You)", "roleLabel": "Agent Control Plane (You)", "appLabel": "Identity · Federation · Controls · Evidence" }
+  ],
+  "apiEndpoints": [
+    "/api/agent-federated-identity/state",
+    "/api/agent-federated-identity/reset",
+    "/api/agent-federated-identity/policy",
+    "/api/agent-federated-identity/revoke",
+    "/api/agent-federated-identity/unrevoke",
+    "/api/agent-federated-identity/evidence/seal",
+    "/api/agent-federated-identity/agent/run",
+    "/api/agent-federated-identity/approval/decide",
+    "/api/agent-federated-identity/approval/replay",
+    "/api/agent-federated-identity/insider",
+    "/api/agent-federated-identity/audit",
+    "/api/agent-federated-identity/.well-known/jwks.json"
+  ],
+  "kvPrefixes": ["lab:agent-federated-identity:"],
+  "infraDependencies": [
+    "managed-infrastructure/modules/cloudflare-pages-lab",
+    "managed-infrastructure/modules/cloud-run-lab",
+    "0trust-lab-router (new-lab.0trust.dev/*)"
+  ],
+  "diagrams": {
+    "localArchitectureMd": "docs/ARCHITECTURE.md",
+    "zoominSvg": "docs/diagrams/agent_federated_identity_architecture.svg"
+  }
+}

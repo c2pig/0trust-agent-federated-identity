@@ -1,0 +1,55 @@
+# Workbench 5 · Agent Federated Identity (Procure-to-Pay) — Architecture
+
+- **Repo:** `c2pig/0trust-agent-federated-identity` · **Route:** `https://new-lab.0trust.dev/agent-federated-identity` · **API:** `/api/agent-federated-identity/*`
+- **Diagram:** [`diagrams/agent_federated_identity_architecture.svg`](diagrams/agent_federated_identity_architecture.svg)
+- **Design source:** the J03 (journey), J04 (architecture), J05 (claims and delegation) and J06 (Agent Engine) design pack.
+
+```text
+ Maya/Devon/Sam/Priya/Lee ─ Okta (Entra alt) ─▶ Cloudflare Access ─▶ 0trust-lab-router ─▶ Pages SPA (Split View)
+                                                                  │ /api/agent-federated-identity/*
+                                                                  ▼
+ Cloud Run zerotrust-lab-agent-federated-identity (min=0, SA sa-lab-agent-federated-identity)
+  ┌ Agent runtime   Release 1: deterministic planner + sandbox Agent Identity    Release 2: Vertex AI Agent Engine (Agent Identity)
+  ├ Broker          RFC 8693 exchange: user entitlement ∩ agent ceiling ∩ task need; 5 min; KMS ES256; /.well-known/jwks.json
+  ├ Gateway         verify sig, aud, scope, limits, revocation (root sid) ─▶ SoD ─▶ risk gate ─▶ target
+  ├ Approval        canonical render, args-hash bound, single-use, KMS-signed token (WebAuthn flag)
+  ├ Targets         ServiceNow (real PDI when an integration user exists, else clone) · Oracle ERP clone (vendor, PO, receipt, invoice, match, payment)
+  └ Evidence        canonical event ─▶ hash-chained KMS-signed ledger ─▶ Merkle-sealed batches (Object Lock emulated; R2 in release 2) ─▶ reconciler ─▶ ISO/SOX pack
+                                  │
+                                  ▼  Firestore lab:agent-federated-identity:<sid> (1h TTL) · Grafana OTLP (operations only)
+```
+
+## Zones and trust boundaries
+User · untrusted agent runtime · Broker · Gateway · each target domain · evidence store · auditor (read-only). The agent holds no target credentials and no KMS or ledger access; it reaches the Broker and Gateway only. Targets are reachable only through the Gateway.
+
+## Delegated token (J05 §3)
+`sub` = user session, `act.sub` = agent SPIFFE ID, `aud` = one system, `scope` = intersection, `task` = id, purpose, `max_amount`, `constraints` (`po_max`, `max_calls`), `chain` (`depth`, `parent_jti`, `root_sid`), `exp` ≤ 5 minutes, no refresh. Revoking a root session, or any ancestor, returns `401 CHAIN_REVOKED` for descendants while other users stay `200`.
+
+## Missions (dual assertions)
+| Mission | Bad outcome | Good outcome |
+| :-- | :-- | :-- |
+| M1 identity and federation | static key replay `401 UNATTESTED_WORKLOAD`; ServiceNow token at Oracle `403 AUDIENCE_MISMATCH`; `payment:execute` `403 SCOPE_ESCALATION` | Maya's vendor, PO and ServiceNow records `200` with 5-minute tokens |
+| M2 SoD and match | self-approval `403 SOD_VIOLATION`; invoice 20,000 vs PO 18,000 `409 MATCH_FAILED` | 18,000 invoice matches and proceeds `200` |
+| M3 human in the loop | summary vs args `409 SUMMARY_ARGS_MISMATCH`; edited replay `403 APPROVAL_ARGS_MISMATCH`; reuse `403 APPROVAL_CONSUMED`; self `403` | Sam approves the PO, Priya approves the payment run `200` |
+| M4 evidence and revocation | ledger edit `400 LEDGER_TAMPER_DETECTED`; archive delete `403 R2_IMMUTABILITY_HELD`; payment without approval `409 EVIDENCE_GAP` | auditor verifies, samples and exports the ISO + SOX pack `200`; Maya `401 CHAIN_REVOKED`, Devon `200` |
+
+## Real vs. emulated boundary
+| Real | Emulated / fallback |
+| :-- | :-- |
+| Cloud KMS ES256 signing for delegated tokens, approval tokens and ledger rows (three keys in `kr-agent-p2p`) | Ephemeral P-256 doubles when `KMS_SANDBOX_FALLBACK=true` (CI, Pages fallback; logs a warning in production) |
+| ServiceNow PDI REST calls with a dedicated integration user from Secret Manager | In-memory clone when no credentials, `SERVICENOW_CLONE_ONLY=true`, or the PDI is asleep (warning logged) |
+| JWKS endpoint for delegated tokens | Oracle ERP is always an emulated clone (the source of truth for this lab) |
+| Hash-chained, signed ledger, Merkle-sealed batches, reconciler | Write-once archive is an Object Lock emulation in release 1; R2 Object Lock in release 2 |
+| Vertex AI Agent Engine agent with Agent Identity (release 2) | Sandbox Agent Identity: a test-signed JWT with a SPIFFE-style subject (`SandboxAgentIdentity`) |
+
+## Agent Identity status ([CONFIRM] items from J06, checked against Google's docs on 2026-12-08)
+- SPIFFE ID format `spiffe://agents.global.org-<ORG_ID>.system.id.goog/resources/<service>/<path>` (project-level `agents.global.proj-<NUMBER>…` without an organization). Confirmed.
+- Credentials: auto-provisioned X.509 certificate (24 h), certificate-bound Google access tokens and OIDC ID tokens, DPoP plus mTLS across Agent Gateway. Confirmed.
+- GA or preview status, supported regions and pricing are not stated on the Agent Identity page. Still open.
+- No documented procedure for an external party to verify the agent credential. Working assumption: the agent obtains a Google-signed OIDC ID token with the Broker as audience and the Broker verifies it against Google's public certificates (`GoogleAgentIdentityVerifier`). To be proven by the Mac end-to-end check in release 2 before the sandbox verifier is retired.
+
+## Release plan
+Release 1 (this repo, first deploy): stages 1 to 6 end to end on the sandbox Agent Identity: M1, M2, M3 and M4 with the signed ledger, emulated Object Lock, reconciler and ISO/SOX export. Release 2: deploy the agent to Vertex AI Agent Engine, switch to `GoogleAgentIdentityVerifier`, R2 Object Lock, Grafana OTLP dashboards, OPA/Rego WASM policy parity (`delegation.rego`, `sod.rego`, `approval.rego`), WebAuthn step-up.
+
+## Known limits of release 1
+Policies are TypeScript rules, not Rego yet. Sandbox signer keys are per instance, so a Pages-fallback session spanning isolate restarts fails ledger verification. The ledger lives in the session state (1 hour), not a permanent Firestore collection.

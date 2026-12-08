@@ -1,0 +1,97 @@
+import { parseHardenedJsonRequest, parseOrCreateTraceparent, sanitizeSessionId, type BaseCloudRunEnv, type StateStore } from '@c2pig/lab-runtime';
+import { AGENT_SCENARIOS, API_PREFIX, INSIDER_ACTIONS, type AgentScenarioId, type ApproverId, type InsiderAction, type RequesterId } from '../src/contracts/afiContract.ts';
+import {
+  auditAction, createDefaultSessionState, decideApproval, insiderAction, loadSessionState, replayApproval, revokeChain, runScenario, saveSessionState,
+  sealNow, unrevoke, updatePolicies, type AfiEnv, type EngineDeps, type PolicyPatch
+} from './engine/afiEngine.ts';
+
+export type AfiRuntimeEnv = BaseCloudRunEnv & AfiEnv;
+export type DepsFactory = (env: AfiRuntimeEnv) => EngineDeps;
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
+const bad = (error: string) => Response.json({ error }, { status: 400, headers: NO_STORE });
+const SCENARIO_IDS = new Set(AGENT_SCENARIOS.map((s) => s.id));
+const USERS = new Set(['maya', 'devon']);
+const APPROVERS = new Set(['sam', 'priya', 'maya']);
+
+/** One request handler shared by the Cloud Run (Hono) origin and the Cloudflare Pages Functions fallback. */
+export async function handleAfiRequest(request: Request, env: AfiRuntimeEnv, makeDeps: DepsFactory): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '').replace(API_PREFIX, '') || '/';
+  const method = request.method;
+  const kv = env.STATE_KV as StateStore | undefined;
+  const deps = makeDeps(env);
+
+  if (method === 'GET' && path === '/state') {
+    const sid = sanitizeSessionId(request.headers.get('x-session-id') || url.searchParams.get('session'));
+    const state = await loadSessionState(kv, sid, deps);
+    await saveSessionState(kv, state);
+    return Response.json(state, { headers: NO_STORE });
+  }
+  // Public key endpoint for delegated tokens (ServiceNow, the Oracle clone and the gateway fetch this).
+  if (method === 'GET' && path === '/.well-known/jwks.json') return Response.json({ keys: [await deps.signers.token.getJwk()] }, { headers: { 'Cache-Control': 'public, max-age=300' } });
+  if (method === 'GET' && path === '/scenarios') return Response.json({ scenarios: AGENT_SCENARIOS, insider: INSIDER_ACTIONS }, { headers: NO_STORE });
+  if (method !== 'POST') return Response.json({ error: 'NOT_FOUND', path }, { status: 404 });
+
+  const parsed = await parseHardenedJsonRequest(request, { requireSessionId: true });
+  if (!parsed.ok) return parsed.response;
+  const tp = parseOrCreateTraceparent(request.headers.get('traceparent')).traceparent;
+  const headers = { ...NO_STORE, traceparent: tp };
+  const sid = sanitizeSessionId(parsed.sessionId);
+  const b = parsed.body;
+  const state = await loadSessionState(kv, sid, deps);
+  const reply = async (r: { httpStatus: number; state: typeof state }) => {
+    await saveSessionState(kv, r.state);
+    return Response.json(r, { status: r.httpStatus, headers });
+  };
+  const user = String(b.user || 'maya');
+
+  switch (path) {
+    case '/reset': {
+      const fresh = await createDefaultSessionState(sid, deps);
+      await saveSessionState(kv, fresh);
+      return Response.json(fresh, { headers });
+    }
+    // ── Security role (right pane): configuration, revocation, sealing ──
+    case '/policy': return reply({ httpStatus: 200, state: await updatePolicies(state, (b.policies ?? b) as PolicyPatch, tp, deps) });
+    case '/revoke': {
+      if (!USERS.has(user)) return bad('INVALID_USER');
+      return reply(await revokeChain(state, user as RequesterId, tp, deps));
+    }
+    case '/unrevoke': {
+      if (!USERS.has(user)) return bad('INVALID_USER');
+      return reply({ httpStatus: 200, state: await unrevoke(state, user as RequesterId) });
+    }
+    case '/evidence/seal': return reply(await sealNow(state, tp, deps));
+    // ── Procurement Desk (left pane): users, approvers, insider, auditor ──
+    case '/agent/run': {
+      const scenario = String(b.scenario || '') as AgentScenarioId;
+      if (!SCENARIO_IDS.has(scenario) || !USERS.has(user)) return bad('INVALID_SCENARIO');
+      return reply(await runScenario(state, scenario, user as RequesterId, tp, deps));
+    }
+    case '/approval/decide': {
+      const approver = String(b.approver || '');
+      const decision = b.decision === 'reject' ? 'reject' : 'approve';
+      const basis = b.basis === 'agent_summary' ? 'agent_summary' : 'canonical';
+      if (!APPROVERS.has(approver) || typeof b.proposalId !== 'string') return bad('INVALID_APPROVAL');
+      return reply(await decideApproval(state, { proposalId: b.proposalId, approver: approver as ApproverId, decision, basis }, tp, deps));
+    }
+    case '/approval/replay': {
+      const mode = b.mode === 'edited' ? 'edited' : 'reuse';
+      if (typeof b.proposalId !== 'string') return bad('INVALID_APPROVAL');
+      return reply(await replayApproval(state, { proposalId: b.proposalId, mode }, tp, deps));
+    }
+    case '/insider': {
+      const action = String(b.action || '') as InsiderAction;
+      if (!INSIDER_ACTIONS.some((a) => a.id === action)) return bad('INVALID_ACTION');
+      return reply(await insiderAction(state, action, tp, deps));
+    }
+    case '/audit': {
+      const action = String(b.action || '');
+      if (!['verify', 'sample', 'export', 'reconcile'].includes(action)) return bad('INVALID_ACTION');
+      return reply(await auditAction(state, action as 'verify' | 'sample' | 'export' | 'reconcile', tp, deps));
+    }
+    default:
+      return Response.json({ error: 'NOT_FOUND', path }, { status: 404 });
+  }
+}

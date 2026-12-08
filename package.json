@@ -1,0 +1,36 @@
+{
+  "name": "0trust-agent-federated-identity",
+  "private": true,
+  "version": "1.0.0",
+  "description": "0trust.dev Agent Federated Identity Workbench (Workbench 5)",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n web,api \"npm run dev:web\" \"npm run dev:api\"",
+    "dev:web": "vite --host 0.0.0.0 --port 5188",
+    "dev:api": "API_PORT=6188 ENVIRONMENT=development tsx watch server/index.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "build": "npm run typecheck && vite build && npm run build:server",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist-server/index.mjs",
+    "test": "node --test tests/*.test.ts",
+    "preview": "vite preview --host 0.0.0.0 --port 4188"
+  },
+  "dependencies": {
+    "@c2pig/lab-contracts": "^0.1.0",
+    "@c2pig/lab-runtime": "^0.1.0",
+    "@c2pig/lab-shell": "^0.1.0",
+    "lucide-react": "^0.460.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "concurrently": "^10.0.7",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}
