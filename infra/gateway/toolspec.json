@@ -1,0 +1,16 @@
+{
+  "tools": [
+    {
+      "name": "servicenow_onboard_vendor",
+      "description": "Create the vendor onboarding request and task in ServiceNow as the delegating user.",
+      "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] },
+      "annotations": { "title": "ServiceNow vendor onboarding", "openWorldHint": true }
+    },
+    {
+      "name": "oracle_create_vendor_and_po",
+      "description": "Create the vendor and a purchase order in Oracle. POs at or above the threshold stay pending human approval.",
+      "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] },
+      "annotations": { "title": "Oracle vendor and PO", "openWorldHint": true }
+    }
+  ]
+}
