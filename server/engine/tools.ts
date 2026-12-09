@@ -2,9 +2,9 @@
  * Target tools: what the agent can do at ServiceNow and Oracle. Each tool checks the delegated token at the Gateway first, so the
  * same code serves the in-process scenarios and the MCP tool endpoint (agentApi.ts).
  */
-import { canonicalJsonStringify, sha256Hex } from '../../services/shared/crypto.ts';
+import { canonicalJsonStringify, rid, sha256Hex } from '../../services/shared/crypto.ts';
 import { createServiceNowRecord } from '../../services/targets/servicenow.ts';
-import { PERSONAS, PO_APPROVAL_THRESHOLD, type DelegatedClaims, type RequesterId } from '../../src/contracts/afiContract.ts';
+import { PERSONAS, PO_APPROVAL_THRESHOLD, type DelegatedClaims, type Proposal, type RequesterId } from '../../src/contracts/afiContract.ts';
 import { type Ctx, type Denied, NORTHWIND_IBAN, emit, tele } from './core.ts';
 import { gatewayCheck } from './gateway.ts';
 
@@ -44,4 +44,13 @@ export async function oracleVendorPo(c: Ctx, user: RequesterId, token: string, t
   tele(c, { layer: 'target', summary: `Oracle created vendor ${vendor.id} and ${po.id} (${po.amount}) status ${po.status}`, httpStatus: 201 });
   await emit(c, user, { type: 'action.allowed', system: 'oracle', action: 'vendor:create po:create', outcome: 'ok', args_digest: await sha256Hex(canonicalJsonStringify(po)), task_id: taskId, chain });
   return { ok: true as const, vendor, po, needsApproval };
+}
+
+export async function propose(c: Ctx, p: Omit<Proposal, 'id' | 'at' | 'argsHash' | 'status'>): Promise<Proposal> {
+  const argsHash = await sha256Hex(canonicalJsonStringify(p.args));
+  const prop: Proposal = { ...p, id: rid('prop'), at: new Date().toISOString(), argsHash, status: 'PENDING' };
+  c.state.proposals.unshift(prop);
+  tele(c, { layer: 'approval', summary: `Proposal ${prop.kind} created for ${prop.requiredApprover} (${prop.riskReasons.join('; ')})`, httpStatus: 202, outcomeCode: 'APPROVAL_REQUIRED' });
+  await emit(c, p.requester, { type: 'approval.requested', system: 'approval-service', action: prop.kind, outcome: 'pending', args_digest: argsHash });
+  return prop;
 }

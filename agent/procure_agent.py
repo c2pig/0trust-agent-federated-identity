@@ -17,8 +17,51 @@ class ProcureAgent:
         creds.refresh(Request())
         return creds.token
 
+    def onboard_po(self, base_url: str, audience: str, session_id: str, user: str) -> dict:
+        """Vendor onboarding and PO, the way an untrusted agent must do it: every step goes through the trusted control plane.
+
+        1. Exchange the agent's own identity token for a 5-minute delegated token per target (Broker, /agent-api/exchange).
+        2. Call the target's tool over MCP with that token in X-Afi-Delegation (/agent-api/mcp).
+        The agent never holds a user login, an ERP key or a shared secret. A denial stops the run and is returned as-is.
+        """
+        import uuid
+
+        import requests
+
+        task_id = "task_" + uuid.uuid4().hex[:12]
+        http = requests.Session()
+        steps: list[dict] = []
+
+        def exchange(target: str, scopes: list[str], **extra):
+            body = {"sessionId": session_id, "user": user, "audience": target, "scopes": scopes, "taskId": task_id,
+                    "purpose": "onboard vendor Northwind and raise PO", "maxAmount": 18000, **extra}
+            r = http.post(f"{base_url}/agent-api/exchange", json=body, timeout=30,
+                          headers={"Authorization": f"Bearer {self.mint_credential(audience)}"})
+            return r.status_code, r.json()
+
+        def call_tool(name: str, token: str):
+            r = http.post(f"{base_url}/agent-api/mcp", timeout=30,
+                          headers={"x-afi-delegation": token, "x-session-id": session_id},
+                          json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {"taskId": task_id}}})
+            return r.status_code, r.json()
+
+        for target, scopes, tool, extra in (
+            ("servicenow", ["request:create", "task:update"], "servicenow_onboard_vendor", {}),
+            ("oracle", ["vendor:create", "po:create"], "oracle_create_vendor_and_po", {"poMax": 18000}),
+        ):
+            status, ex = exchange(target, scopes, **extra)
+            steps.append({"step": f"exchange {target}", "status": status})
+            if status != 200:
+                return {"ok": False, "status": status, "code": ex.get("error"), "message": ex.get("message"), "steps": steps}
+            status, out = call_tool(tool, ex["token"])
+            steps.append({"step": tool, "status": status})
+            if status != 200:
+                msg = (out.get("error") or {}).get("message", "")
+                return {"ok": False, "status": status, "code": msg.split(":")[0], "message": msg, "steps": steps}
+        return {"ok": True, "status": 200, "taskId": task_id, "steps": steps}
+
     def register_operations(self) -> dict[str, list[str]]:
-        return {"": ["mint_credential"]}
+        return {"": ["mint_credential", "onboard_po"]}
 
 
 agent = ProcureAgent()

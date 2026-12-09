@@ -60,3 +60,46 @@ describe('agent-only API (release 2.5, PR A)', () => {
     assert.equal(state.targets.pos.at(-1)?.status, 'PENDING_APPROVAL');
   });
 });
+
+describe('agent runs the onboarding remotely (release 2.5, PR B)', () => {
+  it('the handler delegates onboard_po to the agent, which uses only /agent-api, and the lab reloads the session', async () => {
+    const { handleAfiRequest } = await import('../server/handler.ts');
+    const kv = new MemoryKvAdapter({ labSlug: 'agent-federated-identity' });
+    const env = { ...ENV, AGENT_API_ENABLED: 'true', AGENT_RUNS_REMOTE: 'true', AGENT_API_BASE_URL: 'https://run.example', STATE_KV: kv } as unknown as AfiRuntimeEnv;
+    const rt = createRuntime(env);
+    let agentCalls = 0;
+    // Stand-in for agent/procure_agent.py: same steps, same endpoints, over in-process fetches.
+    const agentInvoke = async (method: string, input: Record<string, unknown>) => {
+      agentCalls++;
+      assert.equal(method, 'onboard_po');
+      const cred = await rt.sandboxIdentity.issueCredential();
+      const post = (path: string, body: unknown, headers: Record<string, string>) =>
+        handleAgentApi(new Request(`https://x.example/agent-api/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }), env, (e) => toDeps(rt, e));
+      for (const [aud, scopes, tool, extra] of [['servicenow', ['request:create', 'task:update'], 'servicenow_onboard_vendor', {}], ['oracle', ['vendor:create', 'po:create'], 'oracle_create_vendor_and_po', { poMax: 18000 }]] as const) {
+        const ex = await post('exchange', { sessionId: input.session_id, user: input.user, audience: aud, scopes, taskId: 't9', maxAmount: 18000, ...extra }, { authorization: `Bearer ${cred}` });
+        if (ex.status !== 200) return { ok: false, status: ex.status, code: ((await ex.json()) as { error: string }).error };
+        const { token } = (await ex.json()) as { token: string };
+        const t = await post('mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: { taskId: 't9' } } }, { 'x-afi-delegation': token, 'x-session-id': String(input.session_id) });
+        if (t.status !== 200) return { ok: false, status: t.status, code: 'TOOL_DENIED' };
+      }
+      return { ok: true, status: 200 };
+    };
+    const makeDeps = (e: AfiRuntimeEnv) => ({ ...toDeps(rt, e), agentInvoke });
+    const post = (path: string, body: Record<string, unknown>) =>
+      handleAfiRequest(new Request(`https://x.example/api/agent-federated-identity${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-session-id': 'r1' }, body: JSON.stringify({ session_id: 'r1', ...body }) }), env, makeDeps);
+
+    // Broken default (policies off): the in-process path runs, the agent is not called.
+    assert.equal((await post('/agent/run', { scenario: 'onboard_po', user: 'maya' })).status, 200);
+    assert.equal(agentCalls, 0);
+    await post('/reset', {});
+    await post('/policy', { policies: ALL_POLICIES_ON });
+    const r = await post('/agent/run', { scenario: 'onboard_po', user: 'maya' });
+    const out = (await r.json()) as { outcomeCode: string; detail?: { remote?: boolean }; state: { targets: { pos: Array<{ status: string }> }; proposals: unknown[]; missionAudit: { m1: { onboardOk200: boolean } } } };
+    assert.equal(r.status, 200);
+    assert.equal(agentCalls, 1);
+    assert.equal(out.detail?.remote, true);
+    assert.equal(out.state.targets.pos.at(-1)?.status, 'PENDING_APPROVAL');
+    assert.equal(out.state.proposals.length, 1);
+    assert.equal(out.state.missionAudit.m1.onboardOk200, true);
+  });
+});

@@ -4,7 +4,8 @@ import type { AgentIdentityVerifier } from '../../services/identity/agentIdentit
 import { KmsSigner } from '../../services/kms/signer.ts';
 import type { AfiEnv, EngineDeps } from './afiEngine.ts';
 
-export interface Runtime { signers: EngineDeps['signers']; sandboxIdentity: SandboxAgentIdentity; verifier: AgentIdentityVerifier; agentCredentialSource?: () => Promise<string> }
+type RealInvoke = (classMethod: string, input: Record<string, unknown>) => Promise<unknown>;
+export interface Runtime { signers: EngineDeps['signers']; sandboxIdentity: SandboxAgentIdentity; verifier: AgentIdentityVerifier; agentCredentialSource?: () => Promise<string>; agentInvoke?: RealInvoke }
 
 /** One set of signers per instance: three KMS keys (token, approval, ledger) or ephemeral P-256 doubles. */
 export function createRuntime(env: AfiEnv): Runtime {
@@ -21,7 +22,8 @@ export function createRuntime(env: AfiEnv): Runtime {
     sandboxIdentity,
     // Real Agent Runtime agent when AGENT_IDENTITY_SANDBOX_FALLBACK=false and issuer, audience and engine resource are set; else the sandbox.
     verifier: real?.verifier ?? sandboxIdentity,
-    agentCredentialSource: real?.credentialSource
+    agentCredentialSource: real?.credentialSource,
+    agentInvoke: real?.invoke
   };
 }
-export const toDeps = (rt: Runtime, env: AfiEnv, fetchImpl?: typeof fetch): EngineDeps => ({ env, signers: rt.signers, sandboxIdentity: rt.sandboxIdentity, verifier: rt.verifier, agentCredentialSource: rt.agentCredentialSource, fetchImpl });
+export const toDeps = (rt: Runtime, env: AfiEnv, fetchImpl?: typeof fetch): EngineDeps => ({ env, signers: rt.signers, sandboxIdentity: rt.sandboxIdentity, verifier: rt.verifier, agentCredentialSource: rt.agentCredentialSource, agentInvoke: rt.agentInvoke, fetchImpl });

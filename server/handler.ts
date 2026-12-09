@@ -5,6 +5,7 @@ import {
   sealNow, unrevoke, updatePolicies, type AfiEnv, type EngineDeps, type PolicyPatch
 } from './engine/afiEngine.ts';
 
+import { remoteAgentEnabled, runOnboardRemote } from './engine/remoteAgent.ts';
 import { resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
 
 export type AfiRuntimeEnv = BaseCloudRunEnv & AfiEnv;
@@ -88,6 +89,10 @@ export async function handleAfiRequest(request: Request, env: AfiRuntimeEnv, mak
     case '/agent/run': {
       const scenario = String(b.scenario || '') as AgentScenarioId;
       if (!SCENARIO_IDS.has(scenario) || !USERS.has(user)) return bad('INVALID_SCENARIO');
+      if (scenario === 'onboard_po' && remoteAgentEnabled(state, deps)) {
+        const out = await runOnboardRemote(kv, sid, user as RequesterId, tp, deps);
+        return Response.json(out, { status: out.httpStatus, headers });
+      }
       return reply(await runScenario(state, scenario, user as RequesterId, tp, deps));
     }
     case '/approval/decide': {
