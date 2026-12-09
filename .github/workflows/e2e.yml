@@ -27,7 +27,9 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
       - name: Full mission flow M1-M4 through the router
-        run: npm run smoke -- https://new-lab.0trust.dev
+        # The first call after an idle gap can hit a Cloud Run cold start (KMS init, ~15s) and exceed the router's 15s limit.
+        # The first attempt warms the instance; the second is the real check.
+        run: npm run smoke -- https://new-lab.0trust.dev || npm run smoke -- https://new-lab.0trust.dev
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
