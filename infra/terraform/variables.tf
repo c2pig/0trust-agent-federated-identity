@@ -84,19 +84,20 @@ variable "agent_identity_audience" {
 }
 
 variable "agent_api_enabled" {
-  type        = bool
-  default     = false
+  type = bool
+  # Live since the 2.5 rollout (2026-12-09). Set false (with agent_runs_remote) to roll back to release 2 behaviour.
+  default     = true
   description = "Release 2.5: serve the agent-only API (/agent-api/exchange and /agent-api/mcp). Off by default."
 }
 
 variable "agent_runs_remote" {
   type        = bool
-  default     = false
+  default     = true
   description = "Release 2.5: run the vendor onboarding on the Agent Runtime agent through the agent API. Needs agent_api_enabled, agent_api_base_url and agent_engine_resource."
 }
 
 variable "agent_api_base_url" {
   type        = string
-  default     = ""
+  default     = "https://zerotrust-lab-agent-p2p-cgiulaam4q-uc.a.run.app"
   description = "Cloud Run run.app origin the agent calls (the exact host registered in Agent Registry), no trailing slash."
 }
