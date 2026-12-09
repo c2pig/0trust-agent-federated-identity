@@ -68,3 +68,15 @@ variable "servicenow_instance_url" {
   default     = "https://dev500636.service-now.com"
   description = "ServiceNow PDI base URL (workflow layer). Credentials come only from Secret Manager."
 }
+
+variable "agent_engine_resource" {
+  type        = string
+  default     = ""
+  description = "Deployed Agent Runtime agent: projects/<number>/locations/<region>/reasoningEngines/<id> (printed by agent/deploy.py). Empty keeps the sandbox Agent Identity."
+}
+
+variable "agent_identity_audience" {
+  type        = string
+  default     = "https://new-lab.0trust.dev/agent-federated-identity"
+  description = "Audience the agent mints its ID token for and the Broker requires."
+}

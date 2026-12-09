@@ -30,5 +30,7 @@ export async function gatewayCheck(c: Ctx, token: string, target: Audience, need
 }
 
 export async function agentCredential(c: Ctx): Promise<string> {
+  // Real mode: the deployed agent mints a fresh token (the Broker caps token age at 5 minutes). Failure returns '' and the Broker denies.
+  if (c.deps.agentCredentialSource) return c.deps.agentCredentialSource().catch(() => '');
   return c.deps.sandboxIdentity.issueCredential();
 }
