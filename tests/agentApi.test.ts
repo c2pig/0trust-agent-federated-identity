@@ -103,3 +103,29 @@ describe('agent runs the onboarding remotely (release 2.5, PR B)', () => {
     assert.equal(out.state.missionAudit.m1.onboardOk200, true);
   });
 });
+
+describe('agent API authenticates before it touches state', () => {
+  it('writes nothing for unattested exchanges or invalid tool tokens, and refuses the legacy path', async () => {
+    const { call, kv, rt } = await setup();
+    const keys = async () => JSON.stringify(await (kv as unknown as { list?: () => Promise<unknown> }).list?.());
+    const before = await keys();
+    // Unattested: no credential, and a forged one.
+    for (const authorization of [undefined, 'Bearer svc-static-key']) {
+      const r = await call('exchange', { sessionId: 'victim', user: 'maya', audience: 'oracle', scopes: ['po:create'] }, authorization ? { authorization } : {});
+      assert.equal(r.status, 401);
+    }
+    const bad = await call('mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'servicenow_onboard_vendor' } }, { 'x-afi-delegation': 'x.y.z', 'x-session-id': 'victim' });
+    assert.equal(bad.status, 401);
+    assert.equal(await keys(), before);
+    assert.equal(await kv.get('lab:agent-federated-identity:victim'), null);
+
+    // Broken-by-default policies: the legacy wildcard token is never issued over the agent API.
+    const kv2 = new MemoryKvAdapter({ labSlug: 'agent-federated-identity' });
+    const env2 = { ...ENV, AGENT_API_ENABLED: 'true', STATE_KV: kv2 } as unknown as AfiRuntimeEnv;
+    const rt2 = createRuntime(env2);
+    const cred = await rt2.sandboxIdentity.issueCredential();
+    const r = await handleAgentApi(new Request('https://x.example/agent-api/exchange', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${cred}` }, body: JSON.stringify({ sessionId: 's2', user: 'maya', audience: 'oracle', scopes: ['po:create'] }) }), env2, (e) => toDeps(rt2, e));
+    assert.equal(r.status, 409);
+    void rt;
+  });
+});

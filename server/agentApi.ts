@@ -59,7 +59,14 @@ export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeD
     const user = String(body.user || '');
     const bearer = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!sid || !USERS.has(user) || typeof body.audience !== 'string' || !Array.isArray(body.scopes) || !body.scopes.every((x) => typeof x === 'string')) return json({ error: 'BAD_REQUEST' }, 400);
+    // Authenticate before touching any session: an unattested caller gets 401 and no state is read, created or written.
+    const attested = await deps.verifier.verify(bearer);
+    if (!attested.ok) return json({ error: 'UNATTESTED_WORKLOAD', message: `Agent credential not verifiable (${attested.reason}).` }, 401);
     const state = await loadSessionState(kv, sid, deps);
+    if (!state.policies.identity.agentIdentity || !state.policies.identity.perTargetExchange) {
+      // The legacy broken-by-default path issues a shared wildcard token; it is never available over the agent API.
+      return json({ error: 'HARDENED_POLICY_REQUIRED', message: 'The agent API only serves the hardened exchange.' }, 409);
+    }
     const c = mkCtx(state, deps, tp);
     const maxAmount = Number(body.maxAmount ?? 0);
     const poMax = body.poMax === undefined ? undefined : Number(body.poMax);
@@ -87,14 +94,15 @@ export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeD
     const sid = sanitizeSessionId(request.headers.get('x-session-id') || '');
     if (!tool) return rpcError(id, -32602, 'Unknown tool');
     if (!token || !sid) return json({ jsonrpc: '2.0', id, error: { code: -32001, message: 'Missing delegation token or session' } }, 401);
-    const state = await loadSessionState(kv, sid, deps);
-    const c = mkCtx(state, deps, tp);
-    const taskId = String(params.arguments?.taskId || rid('task'));
-    // The Gateway decodes the token itself; the delegating user is whoever the token's subject is.
+    // Authenticate before touching any session: the token's signature and subject are checked first, so an invalid token
+    // causes no state read, creation or write. The Gateway then re-checks audience, scope, limits and revocation.
     const who = await deps.signers.token.verify(token);
     const sub = who.valid ? String((who.claims as { sub?: string }).sub ?? '') : '';
     const user = (Object.keys(PERSONAS) as RequesterId[]).find((k) => PERSONAS[k].sid === sub);
     if (!user) return json({ jsonrpc: '2.0', id, error: { code: -32001, message: 'Invalid delegation token' } }, 401);
+    const state = await loadSessionState(kv, sid, deps);
+    const c = mkCtx(state, deps, tp);
+    const taskId = String(params.arguments?.taskId || rid('task'));
     const out = tool.name === 'servicenow_onboard_vendor'
       ? await serviceNowOnboard(c, user, token, taskId)
       : await (async () => {
