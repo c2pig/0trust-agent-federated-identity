@@ -2,11 +2,21 @@
 import { AGENT_REGISTRY } from '../../services/identity/agentIdentity.ts';
 import { canonicalJsonStringify, rid, sha256Hex } from '../../services/shared/crypto.ts';
 import { AGENT, type Audience, type DelegatedClaims, ENTITLEMENTS, PERSONAS, type RequesterId, TOKEN_TTL_SECONDS } from '../../src/contracts/afiContract.ts';
-import { type Ctx, type Denied, STATIC_KEY, emit, tele } from './core.ts';
+import { pseudonym } from '../../services/ledger/ledger.ts';
+import { type Ctx, type Denied, STATIC_KEY, emit, tele, withSpan } from './core.ts';
 
 interface MintedToken { ok: true; token: string; claims: Partial<DelegatedClaims>; legacy: boolean }
 
-export async function brokerExchange(c: Ctx, p: { user: RequesterId; audience: string; scopes: string[]; taskId: string; purpose: string; maxAmount: number; credential: string | undefined; poMax?: number }): Promise<MintedToken | Denied> {
+type ExchangeParams = { user: RequesterId; audience: string; scopes: string[]; taskId: string; purpose: string; maxAmount: number; credential: string | undefined; poMax?: number };
+
+/** Token exchange with an engine span: who asked (pseudonym), for which audience and scopes, and the outcome. */
+export async function brokerExchange(c: Ctx, p: ExchangeParams): Promise<MintedToken | Denied> {
+  c.taskId ??= p.taskId;
+  return withSpan(c, 'broker.exchange', { 'broker.audience': p.audience, 'broker.requested_scope': p.scopes.join(' '), 'enduser.pseudo_id': await pseudonym(PERSONAS[p.user].email) },
+    () => exchangeInner(c, p), (r) => (r.ok ? { outcome: 'OK', 'broker.granted_scope': String(r.claims.scope ?? ''), 'broker.legacy': r.legacy } : { outcome: r.code, 'http.status_code': r.status }));
+}
+
+async function exchangeInner(c: Ctx, p: ExchangeParams): Promise<MintedToken | Denied> {
   const { state: s, deps } = c;
   const deny = async (status: number, code: string, message: string, granted: string[] = []): Promise<Denied> => {
     s.exchanges.unshift({ id: rid('xch'), at: new Date().toISOString(), user: p.user, audience: p.audience, requested: p.scopes, granted, reason: message, outcomeCode: code, httpStatus: status });

@@ -2,6 +2,7 @@ import { SandboxAgentIdentity } from '../../services/identity/agentIdentity.ts';
 import { createRealAgent } from './agentRuntime.ts';
 import type { AgentIdentityVerifier } from '../../services/identity/agentIdentity.ts';
 import { KmsSigner } from '../../services/kms/signer.ts';
+import { TelemetrySink } from '../../services/telemetry/sink.ts';
 import type { AfiEnv, EngineDeps } from './afiEngine.ts';
 
 type RealInvoke = (classMethod: string, input: Record<string, unknown>) => Promise<unknown>;
@@ -26,4 +27,4 @@ export function createRuntime(env: AfiEnv): Runtime {
     agentInvoke: real?.invoke
   };
 }
-export const toDeps = (rt: Runtime, env: AfiEnv, fetchImpl?: typeof fetch): EngineDeps => ({ env, signers: rt.signers, sandboxIdentity: rt.sandboxIdentity, verifier: rt.verifier, agentCredentialSource: rt.agentCredentialSource, agentInvoke: rt.agentInvoke, fetchImpl });
+export const toDeps = (rt: Runtime, env: AfiEnv, fetchImpl?: typeof fetch): EngineDeps => ({ env, signers: rt.signers, sandboxIdentity: rt.sandboxIdentity, verifier: rt.verifier, agentCredentialSource: rt.agentCredentialSource, agentInvoke: rt.agentInvoke, fetchImpl, telemetry: new TelemetrySink(env, fetchImpl) });

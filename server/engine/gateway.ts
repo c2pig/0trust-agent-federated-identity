@@ -1,9 +1,17 @@
 /** Gateway: verifies signature, audience, scope, limits and chain revocation before any target call. */
 import { sha256Hex } from '../../services/shared/crypto.ts';
 import { type Audience, type DelegatedClaims, PERSONAS, type RequesterId } from '../../src/contracts/afiContract.ts';
-import { type Ctx, type Denied, STATIC_KEY, emit, tele } from './core.ts';
+import { type Ctx, type Denied, STATIC_KEY, emit, tele, withSpan } from './core.ts';
 
-export async function gatewayCheck(c: Ctx, token: string, target: Audience, needScope: string, amount?: number): Promise<{ ok: true; user?: RequesterId; claims?: DelegatedClaims } | Denied> {
+type GatewayResult = { ok: true; user?: RequesterId; claims?: DelegatedClaims } | Denied;
+
+/** Gateway decision with an engine span (target, scope needed, outcome; never the token). */
+export async function gatewayCheck(c: Ctx, token: string, target: Audience, needScope: string, amount?: number): Promise<GatewayResult> {
+  return withSpan(c, 'gateway.decision', { 'gateway.target': target, 'gateway.scope_needed': needScope },
+    () => gatewayInner(c, token, target, needScope, amount), (r) => (r.ok ? { outcome: 'OK', 'gateway.chain_depth': r.claims?.chain.depth } : { outcome: r.code, 'http.status_code': r.status }));
+}
+
+async function gatewayInner(c: Ctx, token: string, target: Audience, needScope: string, amount?: number): Promise<GatewayResult> {
   const { state: s, deps } = c;
   const denyG = async (status: number, code: string, message: string): Promise<Denied> => {
     if (code === 'CHAIN_REVOKED') s.missionAudit.m4.revoked401 = true;

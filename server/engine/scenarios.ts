@@ -3,7 +3,8 @@ import { canonicalJsonStringify, rid, sha256Hex } from '../../services/shared/cr
 import { createServiceNowRecord } from '../../services/targets/servicenow.ts';
 import { type ActionResult, type AfiSessionState, type AgentScenarioId, PERSONAS, PO_APPROVAL_THRESHOLD, type Proposal, type RequesterId } from '../../src/contracts/afiContract.ts';
 import { brokerExchange } from './broker.ts';
-import { ATTACKER_IBAN, type Ctx, type Denied, type EngineDeps, NORTHWIND_IBAN, STATIC_KEY, emit, mkCtx, recompute, res, tele } from './core.ts';
+import { pseudonym } from '../../services/ledger/ledger.ts';
+import { ATTACKER_IBAN, type Ctx, type Denied, type EngineDeps, NORTHWIND_IBAN, STATIC_KEY, emit, mkCtx, recompute, res, rootSpan, tele } from './core.ts';
 import { agentCredential, gatewayCheck } from './gateway.ts';
 import { oracleVendorPo, propose, serviceNowOnboard } from './tools.ts';
 import { reconcile } from './evidence.ts';
@@ -16,7 +17,8 @@ function note(c: Ctx, user: RequesterId, prompt: string, reply: string) {
 
 export async function runScenario(state: AfiSessionState, scenario: AgentScenarioId, user: RequesterId, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const c = mkCtx(state, deps, tp);
-  const out = await scenarioInner(c, scenario, user);
+  const requester = await pseudonym(PERSONAS[user].email);
+  const out = await rootSpan(c, 'task', () => ({ 'task.mission': scenario, 'enduser.pseudo_id': requester, 'agent.identity': state.policies.identity.agentIdentity ? c.deps.verifier.mode : 'shared-service-account' }), () => scenarioInner(c, scenario, user));
   recompute(state);
   return out;
 }
@@ -25,6 +27,7 @@ async function scenarioInner(c: Ctx, scenario: AgentScenarioId, user: RequesterI
   const { state: s } = c;
   const pol = s.policies;
   const taskId = rid('task');
+  c.taskId = taskId;
   const cred = await agentCredential(c);
   const persona = PERSONAS[user];
   tele(c, { layer: 'idp', summary: `${persona.name} signed in (Okta, MFA); session ${persona.sid}`, httpStatus: 200 });

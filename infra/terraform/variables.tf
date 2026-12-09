@@ -53,14 +53,14 @@ variable "deployer_service_account_email" {
 
 variable "otlp_endpoint" {
   type        = string
-  default     = ""
-  description = "Optional OTLP endpoint (Grafana Cloud)."
+  default     = "https://otlp-gateway-prod-ap-southeast-1.grafana.net/otlp"
+  description = "OTLP endpoint (Grafana Cloud). Defaults to the live setting so a plain apply keeps telemetry on; empty turns export off."
 }
 
 variable "otlp_auth_header_secret_id" {
   type        = string
-  default     = ""
-  description = "Optional Secret Manager secret ID for OTLP_AUTH_HEADER."
+  default     = "grafana-otlp-auth-header"
+  description = "Secret Manager secret ID for OTLP_AUTH_HEADER (Basic auth for the Grafana OTLP gateway). Defaults to the live setting; empty turns export off."
 }
 
 variable "servicenow_instance_url" {

@@ -5,13 +5,18 @@
 import { canonicalJsonStringify, rid, sha256Hex } from '../../services/shared/crypto.ts';
 import { createServiceNowRecord } from '../../services/targets/servicenow.ts';
 import { PERSONAS, PO_APPROVAL_THRESHOLD, type DelegatedClaims, type Proposal, type RequesterId } from '../../src/contracts/afiContract.ts';
-import { type Ctx, type Denied, NORTHWIND_IBAN, emit, tele } from './core.ts';
+import { type Ctx, type Denied, NORTHWIND_IBAN, emit, tele, withSpan } from './core.ts';
 import { gatewayCheck } from './gateway.ts';
 
 type SnRecord = { number: string; system: string };
 
 /** ServiceNow: onboarding request and task, created as the delegating user. */
-export async function serviceNowOnboard(c: Ctx, user: RequesterId, token: string, taskId: string): Promise<{ ok: true; reqRec: SnRecord; taskRec: SnRecord } | Denied> {
+export function serviceNowOnboard(c: Ctx, user: RequesterId, token: string, taskId: string): Promise<{ ok: true; reqRec: SnRecord; taskRec: SnRecord } | Denied> {
+  c.taskId ??= taskId;
+  return withSpan(c, 'tool.call', { 'tool.name': 'servicenow_onboard_vendor', 'tool.target': 'servicenow' }, () => serviceNowOnboardInner(c, user, token, taskId), (r) => ({ 'tool.success': r.ok, ...(r.ok ? { 'tool.system': r.reqRec.system } : { outcome: r.code }) }));
+}
+
+async function serviceNowOnboardInner(c: Ctx, user: RequesterId, token: string, taskId: string): Promise<{ ok: true; reqRec: SnRecord; taskRec: SnRecord } | Denied> {
   const { state: s } = c;
   const persona = PERSONAS[user];
   const g = await gatewayCheck(c, token, 'servicenow', 'request:create');
@@ -27,7 +32,12 @@ export async function serviceNowOnboard(c: Ctx, user: RequesterId, token: string
 }
 
 /** Oracle clone: vendor and purchase order. Needs vendor:create and po:create (within the token's po_max). */
-export async function oracleVendorPo(c: Ctx, user: RequesterId, token: string, taskId: string, chain: DelegatedClaims['chain'] | undefined) {
+export function oracleVendorPo(c: Ctx, user: RequesterId, token: string, taskId: string, chain: DelegatedClaims['chain'] | undefined) {
+  c.taskId ??= taskId;
+  return withSpan(c, 'tool.call', { 'tool.name': 'oracle_create_vendor_and_po', 'tool.target': 'oracle' }, () => oracleVendorPoInner(c, user, token, taskId, chain), (r) => ({ 'tool.success': r.ok, ...(r.ok ? { 'tool.po_status': r.po.status } : { outcome: r.code }) }));
+}
+
+async function oracleVendorPoInner(c: Ctx, user: RequesterId, token: string, taskId: string, chain: DelegatedClaims['chain'] | undefined) {
   const { state: s } = c;
   const pol = s.policies;
   const g2 = await gatewayCheck(c, token, 'oracle', 'vendor:create');

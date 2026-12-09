@@ -1,11 +1,16 @@
 /** Approval service (stage 5): canonical render, args-hash bound, single-use, KMS-signed approval tokens. */
 import { canonicalJsonStringify, rid, sha256Hex } from '../../services/shared/crypto.ts';
 import { type ActionResult, type AfiSessionState, type ApproverId, PERSONAS, type Proposal } from '../../src/contracts/afiContract.ts';
-import { type Ctx, type EngineDeps, emit, mkCtx, recompute, res, tele } from './core.ts';
+import { pseudonym } from '../../services/ledger/ledger.ts';
+import { type Ctx, type EngineDeps, emit, mkCtx, recompute, res, rootSpan, tele } from './core.ts';
 
 export async function decideApproval(state: AfiSessionState, p: { proposalId: string; approver: ApproverId; decision: 'approve' | 'reject'; basis: 'canonical' | 'agent_summary' }, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const c = mkCtx(state, deps, tp);
-  const out = await decideInner(c, p);
+  const prop = state.proposals.find((x) => x.id === p.proposalId);
+  c.taskId = prop?.approvalToken?.jti ?? prop?.id;
+  const approver = await pseudonym(PERSONAS[p.approver].email);
+  // wait_ms is the human wait: proposal created to decision. It is the number Product and SRE read for approval latency.
+  const out = await rootSpan(c, 'approval.decide', () => ({ 'approval.proposal_id': p.proposalId, 'approval.kind': prop?.kind, 'approval.decision': p.decision, 'approval.basis': p.basis, 'approval.approver_pseudo_id': approver, 'approval.wait_ms': prop ? Date.now() - Date.parse(prop.at) : undefined }), () => decideInner(c, p));
   recompute(state);
   return out;
 }
@@ -97,17 +102,17 @@ async function executeProposal(c: Ctx, prop: Proposal, args: Record<string, unkn
 export async function replayApproval(state: AfiSessionState, p: { proposalId: string; mode: 'edited' | 'reuse' }, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const c = mkCtx(state, deps, tp);
   const prop = state.proposals.find((x) => x.id === p.proposalId);
-  let out: ActionResult;
-  if (!prop || !prop.approvalToken) out = res(c, 409, 'NO_APPROVAL', 'Approve a proposal first, then replay its token.');
-  else {
+  c.taskId = prop?.approvalToken?.jti ?? prop?.id;
+  const out = await rootSpan(c, 'approval.replay', () => ({ 'approval.proposal_id': p.proposalId, 'approval.replay_mode': p.mode }), async (): Promise<ActionResult> => {
+    if (!prop || !prop.approvalToken) return res(c, 409, 'NO_APPROVAL', 'Approve a proposal first, then replay its token.');
     const args = { ...prop.args };
     if (p.mode === 'edited') {
       if (typeof args.amount === 'number') args.amount = args.amount + 2000;
       else if (typeof args.after === 'string') args.after = 'GB00 EVIL 0000 0000 0000 00';
       else args.edited = true;
     }
-    out = await executeProposal(c, prop, args);
-  }
+    return executeProposal(c, prop, args);
+  });
   recompute(state);
   return out;
 }

@@ -2,10 +2,18 @@
 import { sealBatch, verifyBatches, verifyLedger } from '../../services/ledger/ledger.ts';
 import { canonicalJsonStringify, sha256Hex } from '../../services/shared/crypto.ts';
 import { type ActionResult, type AfiSessionState, type InsiderAction, PERSONAS } from '../../src/contracts/afiContract.ts';
-import { type Ctx, type EngineDeps, mkCtx, recompute, res, tele } from './core.ts';
+import { type Ctx, type EngineDeps, mkCtx, recompute, res, rootSpan, signal, tele } from './core.ts';
 
 export async function insiderAction(state: AfiSessionState, action: InsiderAction, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const c = mkCtx(state, deps, tp);
+  const out = await rootSpan(c, 'evidence.insider', () => ({ 'insider.action': action }), () => insiderInner(c, state, action));
+  // An insider action is a security signal even though it never goes through the ledger writer (the point is that it bypasses it).
+  signal(c, { type: 'insider.action', system: 'evidence-store', action, outcome: out.outcomeCode });
+  return out;
+}
+
+async function insiderInner(c: Ctx, state: AfiSessionState, action: InsiderAction): Promise<ActionResult> {
+  const deps = c.deps;
   const ev = state.evidence;
   let out: ActionResult;
   if (action === 'tamper_ledger') {
@@ -46,6 +54,14 @@ export async function reconcile(c: Ctx): Promise<Array<{ code: string; detail: s
 
 export async function auditAction(state: AfiSessionState, action: 'verify' | 'sample' | 'export' | 'reconcile', tp: string, deps: EngineDeps): Promise<ActionResult> {
   const c = mkCtx(state, deps, tp);
+  const out = await rootSpan(c, action === 'verify' ? 'chain.verify' : `audit.${action}`, () => ({ 'audit.action': action, 'audit.ledger_rows': state.evidence.ledger.length, 'audit.batches': state.evidence.batches.length }), () => auditInner(c, state, action));
+  // Control test result (J09 GRC): the outcome of a verify, sample, export or reconcile run, with the failing code when there is one.
+  signal(c, { type: 'control.test', system: 'evidence-store', action: `audit.${action}`, outcome: out.outcomeCode });
+  return out;
+}
+
+async function auditInner(c: Ctx, state: AfiSessionState, action: 'verify' | 'sample' | 'export' | 'reconcile'): Promise<ActionResult> {
+  const deps = c.deps;
   const ev = state.evidence;
   ev.auditQueries.unshift({ at: new Date().toISOString(), who: PERSONAS.lee.email, query: `audit.${action}` });
   ev.auditQueries = ev.auditQueries.slice(0, 20);
