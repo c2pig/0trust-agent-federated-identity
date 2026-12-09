@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('procure-to-pay lab loads behind Access with both panes and a lease-gated API', async ({ page, request }) => {
+test('procure-to-pay lab loads behind Access, shows the lease screen, and the API is lease-gated', async ({ page, request }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
@@ -10,7 +10,7 @@ test('procure-to-pay lab loads behind Access with both panes and a lease-gated A
   expect(api.status(), 'API is lease-gated at the router').toBe(423);
 
   await page.goto('/agent-federated-identity');
-  await expect(page.getByText('Procurement Desk').first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Agent Control Plane').first()).toBeVisible();
+  // The lab shell shows the lease screen (Turnstile-protected) before the two panes, which an automated client cannot pass.
+  await expect(page.getByRole('heading', { name: 'Agent Federated Identity' })).toBeVisible({ timeout: 30_000 });
   expect(errors).toEqual([]);
 });
