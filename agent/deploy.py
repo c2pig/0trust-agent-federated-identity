@@ -38,6 +38,12 @@ def main() -> None:
             "name": "mint_credential",
             "api_mode": "",
             "parameters": {"type": "object", "properties": {"audience": {"type": "string"}}, "required": ["audience"]},
+        }, {
+            "name": "onboard_po",
+            "api_mode": "",
+            "parameters": {"type": "object", "properties": {"base_url": {"type": "string"}, "audience": {"type": "string"},
+                                                           "session_id": {"type": "string"}, "user": {"type": "string"}},
+                           "required": ["base_url", "audience", "session_id", "user"]},
         }],
     }
     os.chdir(os.path.dirname(os.path.abspath(__file__)))  # source_packages paths are relative to the working directory

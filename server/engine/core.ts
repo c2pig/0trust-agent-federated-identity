@@ -19,6 +19,10 @@ export type AfiEnv = KmsEnv & ServiceNowEnv & {
   AGENT_ENGINE_RESOURCE?: string;
   /** 'true' turns on the agent-only API (/agent-api/exchange and /agent-api/mcp). */
   AGENT_API_ENABLED?: string;
+  /** 'true' makes the Agent Runtime agent run the onboarding through /agent-api (needs AGENT_API_ENABLED, AGENT_API_BASE_URL and a real agent). */
+  AGENT_RUNS_REMOTE?: string;
+  /** Public Cloud Run URL the agent calls for /agent-api/*. */
+  AGENT_API_BASE_URL?: string;
 };
 
 export interface EngineDeps {
@@ -28,6 +32,8 @@ export interface EngineDeps {
   verifier: AgentIdentityVerifier;
   /** Real Agent Runtime agent: asks the deployed agent for a fresh Agent Identity ID token. Absent in sandbox mode. */
   agentCredentialSource?: () => Promise<string>;
+  /** Calls a method on the deployed agent (Agent Runtime :query). Present only with a real agent. */
+  agentInvoke?: (classMethod: string, input: Record<string, unknown>) => Promise<unknown>;
   fetchImpl?: typeof fetch;
 }
 

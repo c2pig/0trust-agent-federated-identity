@@ -10,12 +10,12 @@
  * task record that Cloud Run holds; the agent never chooses who the user is beyond the two personas the Broker re-checks.
  */
 import { sanitizeSessionId, type StateStore } from '@c2pig/lab-runtime';
-import { PERSONAS, type RequesterId } from '../src/contracts/afiContract.ts';
+import { PERSONAS, PO_APPROVAL_THRESHOLD, type RequesterId } from '../src/contracts/afiContract.ts';
 import { rid } from '../services/shared/crypto.ts';
 import { loadSessionState, saveSessionState } from './engine/afiEngine.ts';
 import { brokerExchange } from './engine/broker.ts';
 import { type EngineDeps, mkCtx, recompute } from './engine/core.ts';
-import { oracleVendorPo, serviceNowOnboard } from './engine/tools.ts';
+import { oracleVendorPo, propose, serviceNowOnboard } from './engine/tools.ts';
 import type { AfiRuntimeEnv } from './handler.ts';
 import { parseOrCreateTraceparent } from '@c2pig/lab-runtime';
 
@@ -99,7 +99,11 @@ export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeD
       ? await serviceNowOnboard(c, user, token, taskId)
       : await (async () => {
           const claims = (who.claims as unknown as { chain?: { depth: number; parent_jti: string; root_sid: string } }).chain;
-          return oracleVendorPo(c, user, token, taskId, claims);
+          const r = await oracleVendorPo(c, user, token, taskId, claims);
+          if (r.ok && r.needsApproval) {
+            await propose(c, { kind: 'po_approval', requester: user, requiredApprover: 'sam', webauthn: false, args: { po: r.po.id, vendor: r.vendor.id, amount: r.po.amount, currency: 'MYR' }, agentSummary: `Approve PO ${r.po.id} to Northwind for 18,000`, riskReasons: [`PO ≥ ${PO_APPROVAL_THRESHOLD} needs the department manager`, 'New vendor'], diff: undefined, checklist: ['Vendor registered with tax id', 'Budget available in CC-4410'] });
+          }
+          return r;
         })();
     recompute(state);
     await saveSessionState(kv, state);

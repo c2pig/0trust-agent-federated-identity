@@ -10,7 +10,7 @@ export function agentSpiffeId(issuer: string, engineResource: string): string {
   return `spiffe://${trustDomain}/resources/aiplatform/${engineResource}`;
 }
 
-export interface RealAgent { verifier: GoogleAgentIdentityVerifier; credentialSource: () => Promise<string>; spiffeId: string }
+export interface RealAgent { verifier: GoogleAgentIdentityVerifier; credentialSource: () => Promise<string>; invoke: (classMethod: string, input: Record<string, unknown>) => Promise<unknown>; spiffeId: string }
 
 export function createRealAgent(env: AfiEnv, fetchImpl: typeof fetch = fetch): RealAgent | null {
   const { AGENT_IDENTITY_ISSUER: issuer, AGENT_IDENTITY_AUDIENCE: audience, AGENT_ENGINE_RESOURCE: resource } = env;
@@ -19,19 +19,22 @@ export function createRealAgent(env: AfiEnv, fetchImpl: typeof fetch = fetch): R
   registerAgentSpiffeIds(spiffeId);
   const region = resource.split('/locations/')[1]?.split('/')[0] ?? 'us-central1';
   const url = `https://${region}-aiplatform.googleapis.com/v1beta1/${resource}:query`;
-  const credentialSource = async (): Promise<string> => {
+  const invoke = async (classMethod: string, input: Record<string, unknown>): Promise<unknown> => {
     const token = await getGcpAccessToken(env as GcpAuthEnv);
     if (!token) throw new Error('NO_GCP_TOKEN');
     const res = await fetchImpl(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ classMethod: 'mint_credential', input: { audience } }),
-      signal: AbortSignal.timeout(15_000)
+      body: JSON.stringify({ classMethod, input }),
+      signal: AbortSignal.timeout(60_000)
     });
     if (!res.ok) throw new Error(`AGENT_QUERY_${res.status}`);
-    const out = ((await res.json()) as { output?: unknown }).output;
+    return ((await res.json()) as { output?: unknown }).output;
+  };
+  const credentialSource = async (): Promise<string> => {
+    const out = await invoke('mint_credential', { audience });
     if (typeof out !== 'string') throw new Error('AGENT_BAD_OUTPUT');
     return out;
   };
-  return { verifier: new GoogleAgentIdentityVerifier({ audience, issuer, fetchImpl }), credentialSource, spiffeId };
+  return { verifier: new GoogleAgentIdentityVerifier({ audience, issuer, fetchImpl }), credentialSource, invoke, spiffeId };
 }

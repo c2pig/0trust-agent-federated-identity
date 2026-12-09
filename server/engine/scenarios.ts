@@ -5,22 +5,13 @@ import { type ActionResult, type AfiSessionState, type AgentScenarioId, PERSONAS
 import { brokerExchange } from './broker.ts';
 import { ATTACKER_IBAN, type Ctx, type Denied, type EngineDeps, NORTHWIND_IBAN, STATIC_KEY, emit, mkCtx, recompute, res, tele } from './core.ts';
 import { agentCredential, gatewayCheck } from './gateway.ts';
-import { oracleVendorPo, serviceNowOnboard } from './tools.ts';
+import { oracleVendorPo, propose, serviceNowOnboard } from './tools.ts';
 import { reconcile } from './evidence.ts';
 
 const latestPo = (s: AfiSessionState, user: RequesterId) => [...s.targets.pos].reverse().find((p) => p.requester === user);
 
 function note(c: Ctx, user: RequesterId, prompt: string, reply: string) {
   c.state.chat = [...c.state.chat, { at: new Date().toISOString(), user, role: 'user' as const, text: prompt }, { at: new Date().toISOString(), user, role: 'agent' as const, text: reply }].slice(-40);
-}
-
-async function propose(c: Ctx, p: Omit<Proposal, 'id' | 'at' | 'argsHash' | 'status'>): Promise<Proposal> {
-  const argsHash = await sha256Hex(canonicalJsonStringify(p.args));
-  const prop: Proposal = { ...p, id: rid('prop'), at: new Date().toISOString(), argsHash, status: 'PENDING' };
-  c.state.proposals.unshift(prop);
-  tele(c, { layer: 'approval', summary: `Proposal ${prop.kind} created for ${prop.requiredApprover} (${prop.riskReasons.join('; ')})`, httpStatus: 202, outcomeCode: 'APPROVAL_REQUIRED' });
-  await emit(c, p.requester, { type: 'approval.requested', system: 'approval-service', action: prop.kind, outcome: 'pending', args_digest: argsHash });
-  return prop;
 }
 
 export async function runScenario(state: AfiSessionState, scenario: AgentScenarioId, user: RequesterId, tp: string, deps: EngineDeps): Promise<ActionResult> {
