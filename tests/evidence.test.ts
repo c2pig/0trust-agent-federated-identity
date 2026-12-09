@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { MemoryKvAdapter } from '@c2pig/lab-runtime';
-import { createCloudRunApp } from '../server/app.ts';
+import { createCloudRunApp, runtimeExtras } from '../server/app.ts';
 import { GENESIS } from '../services/ledger/ledger.ts';
 import { evidenceKey, memoryObjects } from '../services/evidence/store.ts';
 import { counterValue, resetTelemetryForTests } from '../services/telemetry/sink.ts';
@@ -102,4 +102,17 @@ describe('durable evidence store', () => {
     const status = (await (await caller('ev_status')('GET', '/status')).json()) as any;
     assert.deepEqual(status.evidence, { mode: 'memory-sandbox', retentionDays: 90 });
   });
+});
+
+it('Cloud Run env pass-through includes the evidence and OTLP timeout settings', () => {
+  const prev = { b: process.env.EVIDENCE_BUCKET, d: process.env.EVIDENCE_RETENTION_DAYS, t: process.env.OTLP_FLUSH_TIMEOUT_MS };
+  process.env.EVIDENCE_BUCKET = 'b'; process.env.EVIDENCE_RETENTION_DAYS = '90'; process.env.OTLP_FLUSH_TIMEOUT_MS = '2500';
+  try {
+    const e = runtimeExtras() as Record<string, string | undefined>;
+    assert.equal(e.EVIDENCE_BUCKET, 'b');
+    assert.equal(e.EVIDENCE_RETENTION_DAYS, '90');
+    assert.equal(e.OTLP_FLUSH_TIMEOUT_MS, '2500');
+  } finally {
+    for (const [k, v] of [['EVIDENCE_BUCKET', prev.b], ['EVIDENCE_RETENTION_DAYS', prev.d], ['OTLP_FLUSH_TIMEOUT_MS', prev.t]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 });

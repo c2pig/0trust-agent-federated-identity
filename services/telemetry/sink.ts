@@ -180,8 +180,8 @@ export class TelemetrySink {
     this.spans = []; this.events = [];
     health.configured = this.enabled;
     if (!this.enabled) return;
-    const ms = Number(this.env.OTLP_FLUSH_TIMEOUT_MS ?? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.OTLP_FLUSH_TIMEOUT_MS ?? 500);
-    const timeoutMs = Number.isFinite(ms) && ms > 0 ? ms : 500;
+    const ms = Number(this.env.OTLP_FLUSH_TIMEOUT_MS ?? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.OTLP_FLUSH_TIMEOUT_MS ?? 2500);
+    const timeoutMs = Number.isFinite(ms) && ms > 0 ? ms : 2500;
     const jobs: Promise<void>[] = [];
     if (traces) jobs.push(this.post('/v1/traces', traces, 'traces', timeoutMs));
     if (logs) jobs.push(this.post('/v1/logs', logs, 'logs', timeoutMs));
