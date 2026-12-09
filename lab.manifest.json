@@ -6,7 +6,7 @@
   "repo": "c2pig/0trust-agent-federated-identity",
   "routePath": "/agent-federated-identity",
   "apiPrefix": "/api/agent-federated-identity",
-  "standaloneUrl": "https://new-lab.0trust.dev/agent-federated-identity",
+  "standaloneUrl": "https://lab.0trust.dev/agent-federated-identity",
   "localDevPort": 5188,
   "archetype": "A+B+C",
   "seats": [
@@ -32,7 +32,7 @@
   "infraDependencies": [
     "managed-infrastructure/modules/cloudflare-pages-lab",
     "managed-infrastructure/modules/cloud-run-lab",
-    "0trust-lab-router (new-lab.0trust.dev/*)"
+    "0trust-lab-router (lab.0trust.dev/*)"
   ],
   "diagrams": {
     "localArchitectureMd": "docs/ARCHITECTURE.md",

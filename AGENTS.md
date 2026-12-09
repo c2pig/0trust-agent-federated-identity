@@ -1,4 +1,4 @@
-# Agent Federated Identity, Procure-to-Pay (`0trust-agent-federated-identity` — `new-lab.0trust.dev/agent-federated-identity`)
+# Agent Federated Identity, Procure-to-Pay (`0trust-agent-federated-identity` — `lab.0trust.dev/agent-federated-identity`)
 Local: `docs/ARCHITECTURE.md`, `docs/diagrams/agent_federated_identity_architecture.svg` (enforced by `.github/workflows/diagram-check.yml`).
 Global sync targets in `c2pig/0trust.dev`: `docs/ARCHITECTURE.md`, `docs/diagrams/platform_capability_zoomin.svg` (when `lab.manifest.json`, `/api/agent-federated-identity/*` endpoints, `lab:agent-federated-identity:` KV prefixes, KMS key ring `kr-agent-p2p`, the Broker JWKS endpoint, or the ServiceNow boundary change).
 Follow `0trust.dev/AGENTS.md` for scoped diagram sync and PR/merge rules.

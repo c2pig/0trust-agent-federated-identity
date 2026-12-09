@@ -18,4 +18,6 @@ jobs:
     permissions:
       contents: read
       packages: read
-    uses: c2pig/0trust.dev/.github/workflows/reusable-lab-ci.yml@2ecb679b6da728f843c057116fd6e34e5204208d # main
+    uses: c2pig/0trust.dev/.github/workflows/reusable-lab-ci.yml@ec5670cefd3afb54aa8d954c392d05de9f9dcdb1 # main
+    with:
+      forbid_lab_host_names: true

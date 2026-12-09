@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 // Real-browser journeys against a deployed lab. Passes Cloudflare Access with a service token, so no interactive login.
-//   E2E_BASE_URL=https://new-lab.0trust.dev CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... npm run e2e
+//   E2E_BASE_URL=https://lab.0trust.dev CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... npm run e2e
 const headers: Record<string, string> = {};
 if (process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET) {
   headers['CF-Access-Client-Id'] = process.env.CF_ACCESS_CLIENT_ID;
@@ -16,7 +16,7 @@ export default defineConfig({
   retries: 1,
   reporter: [['list']],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? 'https://new-lab.0trust.dev',
+    baseURL: process.env.E2E_BASE_URL ?? 'https://lab.0trust.dev',
     extraHTTPHeaders: headers,
     trace: 'off'
   }
