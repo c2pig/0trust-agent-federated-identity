@@ -70,8 +70,10 @@ variable "servicenow_instance_url" {
 }
 
 variable "agent_engine_resource" {
-  type        = string
-  default     = ""
+  type = string
+  # Engine deployed 2026-12-09 (not a secret). Update this on every agent redeploy: the SPIFFE id changes with the engine id.
+  # Set to "" to roll back to the sandbox Agent Identity.
+  default     = "projects/157608776247/locations/us-central1/reasoningEngines/2686433186732310528"
   description = "Deployed Agent Runtime agent: projects/<number>/locations/<region>/reasoningEngines/<id> (printed by agent/deploy.py). Empty keeps the sandbox Agent Identity."
 }
 
