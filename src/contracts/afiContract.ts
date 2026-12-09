@@ -59,7 +59,7 @@ export interface Policies {
   evidence: {
     /** M4: hash-chained KMS-signed ledger + reconciler. Off = plain service-account logs. */
     ledger: boolean;
-    /** M4: daily sealed batches in write-once storage (Object Lock emulation; R2 in release 2). */
+    /** M4: daily sealed batches in write-once storage (retention-locked Cloud Storage bucket; in-memory double without a bucket). */
     worm: boolean;
   };
 }
@@ -199,7 +199,7 @@ export interface LedgerEvent {
   hash: string;
   sig: string;            // JWS (ES256) over the hash
 }
-export interface SealedBatch { id: string; fromSeq: number; toSeq: number; merkleRoot: string; sig: string; retention: string; mode: 'object-lock-emulated' | 'r2-object-lock'; lockedUntil: string }
+export interface SealedBatch { id: string; fromSeq: number; toSeq: number; merkleRoot: string; sig: string; retention: string; mode: 'object-lock-emulated' | 'r2-object-lock' | 'gcs-retention-lock'; lockedUntil: string; /** Object key in the evidence bucket, when it was written there. */ objectKey?: string }
 export interface EvidenceState {
   /** Plain operational log (what exists before M4). */
   plainLog: Array<{ at: string; actor: string; message: string }>;

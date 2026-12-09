@@ -63,6 +63,7 @@ export const REASON_CODES: Record<string, ReasonInfo> = {
   ROW_EDITED: { decision: 'info', severity: 'critical', explain: 'A ledger row was edited in storage (insider simulation).' },
   EMPTY_LEDGER: { decision: 'info', severity: 'info', explain: 'The ledger has no rows yet.' },
   ARCHIVE_DELETED: { decision: 'info', severity: 'critical', explain: 'Log history was deleted (write-once is off).' },
+  EVIDENCE_STORE_FAILED: { decision: 'info', severity: 'critical', explain: 'The durable evidence copy could not be written; the demo continued (fail open) and this needs attention.' },
   LEDGER_APPEND_FAILED: { decision: 'info', severity: 'critical', explain: 'A ledger write failed; the demo continued (fail open) and this needs attention.' },
   AGENT_UNAVAILABLE: { decision: 'info', severity: 'warn', explain: 'The Agent Runtime agent could not be reached.' },
   AGENT_RUN_FAILED: { decision: 'info', severity: 'warn', explain: 'The Agent Runtime agent run failed.' },

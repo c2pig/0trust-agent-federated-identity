@@ -1,8 +1,8 @@
 /** Evidence: insider actions, auditor verify/sample/export and the reconciler. */
-import { sealBatch, verifyBatches, verifyLedger } from '../../services/ledger/ledger.ts';
+import { verifyBatches, verifyLedger } from '../../services/ledger/ledger.ts';
 import { canonicalJsonStringify, sha256Hex } from '../../services/shared/crypto.ts';
 import { type ActionResult, type AfiSessionState, type InsiderAction, PERSONAS } from '../../src/contracts/afiContract.ts';
-import { type Ctx, type EngineDeps, mkCtx, recompute, res, rootSpan, signal, tele } from './core.ts';
+import { type Ctx, type EngineDeps, mkCtx, recompute, res, rootSpan, sealAndStore, signal, tele } from './core.ts';
 
 export async function insiderAction(state: AfiSessionState, action: InsiderAction, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const c = mkCtx(state, deps, tp);
@@ -27,8 +27,8 @@ async function insiderInner(c: Ctx, state: AfiSessionState, action: InsiderActio
     }
   } else {
     if (state.policies.evidence.worm && state.policies.evidence.ledger) {
-      if (!ev.batches.length) await sealBatch(ev, deps.signers.ledger);
-      tele(c, { layer: 'evidence', summary: 'Delete on sealed batch refused by Object Lock (COMPLIANCE retention)', httpStatus: 403, outcomeCode: 'R2_IMMUTABILITY_HELD' });
+      if (!ev.batches.length) await sealAndStore(c);
+      tele(c, { layer: 'evidence', summary: 'Delete on sealed batch refused by the retention lock (write-once until retention ends)', httpStatus: 403, outcomeCode: 'R2_IMMUTABILITY_HELD' });
       state.missionAudit.m4.archive403 = true;
       out = res(c, 403, 'R2_IMMUTABILITY_HELD', 'Sealed batches are write-once; even the bucket owner cannot delete them until retention ends.');
     } else {
@@ -87,7 +87,7 @@ async function auditInner(c: Ctx, state: AfiSessionState, action: 'verify' | 'sa
       ev.sampled = approvals.map((r) => ({ approvalId: String(r.task_id), ok: ev.ledger.some((x) => x.type === 'action.executed' && x.task_id === r.task_id && x.args_digest === r.args_digest) }));
       out = res(c, 200, 'OK', `Sampled ${ev.sampled.length} approvals; ${ev.sampled.filter((x) => x.ok).length} traced to an executed action with the same args hash.`);
     } else {
-      if (state.policies.evidence.worm) await sealBatch(ev, deps.signers.ledger);
+      if (state.policies.evidence.worm) await sealAndStore(c);
       const rows = ev.ledger;
       const has = (t: string) => rows.some((r) => r.type === t);
       const iso: Record<string, string> = {

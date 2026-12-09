@@ -2,15 +2,16 @@
 import type { StateStore } from '@c2pig/lab-runtime';
 import type { AgentIdentityVerifier, SandboxAgentIdentity } from '../../services/identity/agentIdentity.ts';
 import type { KmsEnv, KmsSigner } from '../../services/kms/signer.ts';
-import { type NewLedgerEvent, appendLedger, emptyEvidence, pseudonym } from '../../services/ledger/ledger.ts';
+import { type NewLedgerEvent, appendLedger, emptyEvidence, pseudonym, sealBatch } from '../../services/ledger/ledger.ts';
 import { rid } from '../../services/shared/crypto.ts';
+import { type EvidenceEnv, type EvidenceQueue, evidenceKey } from '../../services/evidence/store.ts';
 import { type CanonicalEvent, EVENT_SCHEMA, decisionFor } from '../../services/telemetry/canonical.ts';
 import { type Attrs, type SinkEnv, type TelemetrySink, count } from '../../services/telemetry/sink.ts';
 import type { ServiceNowEnv } from '../../services/targets/servicenow.ts';
-import { type ActionResult, type AfiSessionState, type ApproverId, EMPTY_AUDIT, KV_KEY_PREFIX, PERSONAS, type RequesterId, SESSION_TTL_SECONDS, type TelemetryEvent, cloneDefaultPolicies } from '../../src/contracts/afiContract.ts';
+import { type ActionResult, type AfiSessionState, type ApproverId, EMPTY_AUDIT, type SealedBatch, KV_KEY_PREFIX, PERSONAS, type RequesterId, SESSION_TTL_SECONDS, type TelemetryEvent, cloneDefaultPolicies } from '../../src/contracts/afiContract.ts';
 
 export { KV_KEY_PREFIX, SESSION_TTL_SECONDS };
-export type AfiEnv = KmsEnv & ServiceNowEnv & SinkEnv & {
+export type AfiEnv = KmsEnv & ServiceNowEnv & SinkEnv & EvidenceEnv & {
   GCP_PROJECT_ID?: string;
   AGENT_IDENTITY_SANDBOX_FALLBACK?: string;
   /** Agent Identity trust-domain issuer (https://sts.googleapis.com/v1/projects/<num>/locations/global/workloadIdentityPools/<trust domain>). */
@@ -39,6 +40,10 @@ export interface EngineDeps {
   fetchImpl?: typeof fetch;
   /** Operational telemetry for this request (J09 phase 1). Best effort, never evidence. Absent in unit tests that do not need it. */
   telemetry?: TelemetrySink;
+  /** Durable evidence queue for this request (J09 phase 3), committed by the handler before the response returns. */
+  evidence?: EvidenceQueue;
+  /** The request's traceparent, set by the handler so post-request work can attach to the trace. */
+  tp?: string;
 }
 
 const MAX_EVENTS = 80;
@@ -174,6 +179,12 @@ export async function emit(c: Ctx, user: RequesterId | ApproverId | 'lee' | 'sys
   try {
     const row = await withSpan(c, 'ledger.append', { 'ledger.type': e.type }, () => appendLedger(s.evidence, c.deps.signers.ledger, { ...e, user: actor.user, agent: actor.agent, trace_id: c.traceId, policy }), (r) => ({ 'ledger.seq': r.seq, 'ledger.append_ms': Date.now() - t0 }));
     ledger = { written: true, seq: row.seq, hash: row.hash, append_ms: Date.now() - t0 };
+    const q = c.deps.evidence;
+    if (q) {
+      const last = q.items.at(-1);
+      if (last?.kind === 'rows' && last.session === s.sessionId && last.rows.at(-1)!.seq === row.seq - 1) last.rows.push({ ...row });
+      else q.items.push({ kind: 'rows', session: s.sessionId, rows: [{ ...row }] });
+    }
     count('afi.ledger.appends', { result: 'ok' });
   } catch (err) {
     count('afi.ledger.appends', { result: 'failed' });
@@ -197,3 +208,14 @@ export function recompute(s: AfiSessionState) {
 
 /** A refused step: HTTP status, outcome code and a human message. */
 export interface Denied { ok: false; status: number; code: string; message: string }
+
+/** Seal pending ledger rows into a signed batch and queue it for the durable store (retention from the store, not a claim in code). */
+export async function sealAndStore(c: Ctx): Promise<SealedBatch | null> {
+  const q = c.deps.evidence;
+  const batch = await sealBatch(c.state.evidence, c.deps.signers.ledger, q ? { retentionDays: q.store.retentionDays, mode: q.store.mode === 'gcs-retention-lock' ? 'gcs-retention-lock' : 'object-lock-emulated' } : {});
+  if (batch && q) {
+    batch.objectKey = evidenceKey({ kind: 'batch', session: c.state.sessionId, batch });
+    q.items.push({ kind: 'batch', session: c.state.sessionId, batch: { ...batch } });
+  }
+  return batch;
+}
