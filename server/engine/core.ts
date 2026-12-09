@@ -17,6 +17,8 @@ export type AfiEnv = KmsEnv & ServiceNowEnv & {
   AGENT_IDENTITY_AUDIENCE?: string;
   /** projects/<num>/locations/<region>/reasoningEngines/<id> of the deployed agent. Its SPIFFE id is derived from this and the issuer. */
   AGENT_ENGINE_RESOURCE?: string;
+  /** 'true' turns on the agent-only API (/agent-api/exchange and /agent-api/mcp). */
+  AGENT_API_ENABLED?: string;
 };
 
 export interface EngineDeps {

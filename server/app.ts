@@ -1,6 +1,7 @@
 import { createBaseLabApp, verifyRouterSecret, type StateStore } from '@c2pig/lab-runtime';
 import { API_PREFIX } from '../src/contracts/afiContract.ts';
 import { handleAfiRequest, type AfiRuntimeEnv } from './handler.ts';
+import { handleAgentApi } from './agentApi.ts';
 import { createRuntime, toDeps } from './engine/runtime.ts';
 
 export { verifyRouterSecret };
@@ -16,6 +17,7 @@ const runtimeExtras = (): Partial<CloudRunEnv> => ({
   AGENT_IDENTITY_ISSUER: process.env.AGENT_IDENTITY_ISSUER,
   AGENT_IDENTITY_AUDIENCE: process.env.AGENT_IDENTITY_AUDIENCE,
   AGENT_ENGINE_RESOURCE: process.env.AGENT_ENGINE_RESOURCE,
+  AGENT_API_ENABLED: process.env.AGENT_API_ENABLED,
   SERVICENOW_INSTANCE_URL: process.env.SERVICENOW_INSTANCE_URL,
   SERVICENOW_CREDENTIALS: process.env.SERVICENOW_CREDENTIALS,
   SERVICENOW_CLONE_ONLY: process.env.SERVICENOW_CLONE_ONLY
@@ -36,6 +38,8 @@ export function createCloudRunApp(options?: { env?: CloudRunEnv; kv?: StateStore
     registerRoutes(app, wrap) {
       const handler = wrap(({ request, env }) => handleAfiRequest(request, env, (e) => toDeps(rt, e, options?.fetchImpl)));
       app.all(`${API_PREFIX}/*`, handler);
+      // Agent-only API: outside /api/* on purpose (the agent holds no router secret). Off unless AGENT_API_ENABLED=true.
+      app.all('/agent-api/*', wrap(({ request, env }) => handleAgentApi(request, env, (e) => toDeps(rt, e, options?.fetchImpl))));
     }
   });
 }
