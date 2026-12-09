@@ -4,11 +4,13 @@ import type { AgentIdentityVerifier, SandboxAgentIdentity } from '../../services
 import type { KmsEnv, KmsSigner } from '../../services/kms/signer.ts';
 import { type NewLedgerEvent, appendLedger, emptyEvidence, pseudonym } from '../../services/ledger/ledger.ts';
 import { rid } from '../../services/shared/crypto.ts';
+import { type CanonicalEvent, EVENT_SCHEMA, decisionFor } from '../../services/telemetry/canonical.ts';
+import { type Attrs, type SinkEnv, type TelemetrySink, count } from '../../services/telemetry/sink.ts';
 import type { ServiceNowEnv } from '../../services/targets/servicenow.ts';
 import { type ActionResult, type AfiSessionState, type ApproverId, EMPTY_AUDIT, KV_KEY_PREFIX, PERSONAS, type RequesterId, SESSION_TTL_SECONDS, type TelemetryEvent, cloneDefaultPolicies } from '../../src/contracts/afiContract.ts';
 
 export { KV_KEY_PREFIX, SESSION_TTL_SECONDS };
-export type AfiEnv = KmsEnv & ServiceNowEnv & {
+export type AfiEnv = KmsEnv & ServiceNowEnv & SinkEnv & {
   GCP_PROJECT_ID?: string;
   AGENT_IDENTITY_SANDBOX_FALLBACK?: string;
   /** Agent Identity trust-domain issuer (https://sts.googleapis.com/v1/projects/<num>/locations/global/workloadIdentityPools/<trust domain>). */
@@ -35,6 +37,8 @@ export interface EngineDeps {
   /** Calls a method on the deployed agent (Agent Runtime :query). Present only with a real agent. */
   agentInvoke?: (classMethod: string, input: Record<string, unknown>) => Promise<unknown>;
   fetchImpl?: typeof fetch;
+  /** Operational telemetry for this request (J09 phase 1). Best effort, never evidence. Absent in unit tests that do not need it. */
+  telemetry?: TelemetrySink;
 }
 
 const MAX_EVENTS = 80;
@@ -78,24 +82,105 @@ export async function saveSessionState(kv: StateStore | undefined, state: AfiSes
 }
 
 // ───────────────────────── context, events, evidence ─────────────────────────
-export interface Ctx { state: AfiSessionState; deps: EngineDeps; tp: string; traceId: string }
-export const mkCtx = (state: AfiSessionState, deps: EngineDeps, tp: string): Ctx => ({ state, deps, tp, traceId: tp.split('-')[1] ?? '0'.repeat(32) });
+export interface Ctx {
+  state: AfiSessionState; deps: EngineDeps; tp: string; traceId: string;
+  /** Span id carried in the traceparent: the engine root span for this request. */
+  rootSpanId: string;
+  /** Span that new events and child spans attach to. */
+  spanId: string;
+  /** Set once a task exists (agent scenarios) or from the proposal or token being acted on. */
+  taskId?: string;
+}
+export const mkCtx = (state: AfiSessionState, deps: EngineDeps, tp: string): Ctx => {
+  const rootSpanId = tp.split('-')[2] ?? '0'.repeat(16);
+  return { state, deps, tp, traceId: tp.split('-')[1] ?? '0'.repeat(32), rootSpanId, spanId: rootSpanId };
+};
+
+const spanErr = (err: unknown) => (err instanceof Error ? err.name : 'error');
+
+/** Child span: timed, attached to the current span, recorded even when fn throws. */
+export async function withSpan<T>(c: Ctx, name: string, attrs: Attrs, fn: () => Promise<T>, describe?: (r: T) => Attrs & { error?: string }): Promise<T> {
+  const sink = c.deps.telemetry;
+  if (!sink) return fn();
+  const spanId = sink.newSpanId(), parent = c.spanId, startMs = Date.now();
+  c.spanId = spanId;
+  try {
+    const r = await fn();
+    const { error, ...extra } = describe?.(r) ?? {};
+    sink.addSpan({ traceId: c.traceId, spanId, parentSpanId: parent, name, startMs, endMs: Date.now(), attrs: { ...attrs, ...extra, ...(c.taskId ? { 'task.id': c.taskId } : {}) }, error });
+    return r;
+  } catch (err) {
+    sink.addSpan({ traceId: c.traceId, spanId, parentSpanId: parent, name, startMs, endMs: Date.now(), attrs, error: spanErr(err) });
+    throw err;
+  } finally { c.spanId = parent; }
+}
+
+/** Root span of one engine request (the traceparent span id). Use once per entry point. */
+export async function rootSpan<T extends { httpStatus: number; outcomeCode: string } | void>(c: Ctx, name: string, attrs: () => Attrs, fn: () => Promise<T>): Promise<T> {
+  const sink = c.deps.telemetry;
+  if (!sink) return fn();
+  const startMs = Date.now();
+  const record = (extra: Attrs, error?: string) => sink.addSpan({ traceId: c.traceId, spanId: c.rootSpanId, name, startMs, endMs: Date.now(), attrs: { ...attrs(), ...extra, ...(c.taskId ? { 'task.id': c.taskId } : {}) }, error });
+  try {
+    const r = await fn();
+    const res = r as { httpStatus?: number; outcomeCode?: string } | undefined;
+    record({ 'http.status_code': res?.httpStatus, outcome: res?.outcomeCode }, res?.httpStatus !== undefined && res.httpStatus >= 500 ? String(res.outcomeCode) : undefined);
+    return r;
+  } catch (err) { record({}, spanErr(err)); throw err; }
+}
+
+/** Project a decision to the operational sink. The ledger row (if any) was written before this is called. */
+function project(c: Ctx, p: { type: string; system: string; action: string; outcome: string; user: string; agent: string; args_digest: string; task_id?: string; requested_scope?: string; granted_scope?: string; chain_depth?: number; policy: string; ledger: CanonicalEvent['ledger'] }) {
+  const d = decisionFor(p.type, p.outcome);
+  count('afi.decisions', { decision: d.decision, reason_code: d.reason_code, system: p.system, severity: d.severity });
+  const sink = c.deps.telemetry;
+  if (!sink) return;
+  sink.addEvent({
+    schema: EVENT_SCHEMA, event_id: rid('evt'), at: new Date().toISOString(), lab: 'agent-federated-identity', trace_id: c.traceId, span_id: c.spanId,
+    task_id: p.task_id ?? c.taskId, session_id: c.state.sessionId, type: p.type, system: p.system, action: p.action, ...d, outcome: p.outcome,
+    actor: { user: p.user, agent: p.agent }, args_digest: p.args_digest, requested_scope: p.requested_scope, granted_scope: p.granted_scope, chain_depth: p.chain_depth,
+    policy: p.policy, ledger: p.ledger
+  });
+}
+
+/** A decision that never reaches the ledger writer (a control test result, an insider action): operational projection only. */
+export function signal(c: Ctx, e: { type: string; system: string; action: string; outcome: string; args_digest?: string }) {
+  project(c, { ...e, user: 'system', agent: 'platform', args_digest: e.args_digest ?? '', policy: 'policy@v1', ledger: { written: false } });
+}
 
 export function tele(c: Ctx, e: Omit<TelemetryEvent, 'id' | 'at'>) {
   c.state.events = [{ id: rid('evt'), at: new Date().toISOString(), traceparent: c.tp, ...e }, ...c.state.events].slice(0, MAX_EVENTS);
 }
 
-/** Every component emits one canonical audit event. With the ledger policy off only a plain service-account log exists. */
+/**
+ * Every component emits one canonical audit event. The signed ledger row is written first; the operational projection follows with
+ * the same trace and the ledger seq and hash. With the ledger policy off only a plain service-account log exists.
+ * Demo choice (KB, 2026-12-09): a failed ledger write does NOT fail the action. It is counted as afi.ledger.appends{result=failed}
+ * and raised as a critical ledger.append_failed event. Revisit fail closed before any production claim.
+ */
 export async function emit(c: Ctx, user: RequesterId | ApproverId | 'lee' | 'system', e: Omit<NewLedgerEvent, 'user' | 'agent' | 'trace_id' | 'policy'> & { policy?: string }) {
   const s = c.state;
+  const email = user === 'system' ? 'system@fincore.example' : PERSONAS[user].email;
+  const actor = { user: await pseudonym(email), agent: s.policies.identity.agentIdentity ? 'procure-agent' : 'svc-procure' };
+  const policy = e.policy ?? 'policy@v1';
+  const base = { type: e.type, system: e.system, action: e.action, outcome: e.outcome, user: actor.user, agent: actor.agent, args_digest: e.args_digest, task_id: e.task_id, requested_scope: e.requested_scope, granted_scope: e.granted_scope, chain_depth: e.chain?.depth, policy };
   if (!s.policies.evidence.ledger) {
     s.evidence.plainLog = [{ at: new Date().toISOString(), actor: 'svc-procure', message: `${e.action} ${e.system}` }, ...s.evidence.plainLog].slice(0, 60);
+    project(c, { ...base, ledger: { written: false } });
     return;
   }
-  const email = user === 'system' ? 'system@fincore.example' : PERSONAS[user].email;
-  await appendLedger(s.evidence, c.deps.signers.ledger, {
-    ...e, user: await pseudonym(email), agent: s.policies.identity.agentIdentity ? 'procure-agent' : 'svc-procure', trace_id: c.traceId, policy: e.policy ?? 'policy@v1'
-  });
+  let ledger: CanonicalEvent['ledger'] = { written: false };
+  const t0 = Date.now();
+  try {
+    const row = await withSpan(c, 'ledger.append', { 'ledger.type': e.type }, () => appendLedger(s.evidence, c.deps.signers.ledger, { ...e, user: actor.user, agent: actor.agent, trace_id: c.traceId, policy }), (r) => ({ 'ledger.seq': r.seq, 'ledger.append_ms': Date.now() - t0 }));
+    ledger = { written: true, seq: row.seq, hash: row.hash, append_ms: Date.now() - t0 };
+    count('afi.ledger.appends', { result: 'ok' });
+  } catch (err) {
+    count('afi.ledger.appends', { result: 'failed' });
+    console.error(`[agent-federated-identity] ledger append failed (${spanErr(err)}); continuing, demo fails open`);
+    project(c, { type: 'ledger.append_failed', system: 'ledger', action: 'append', outcome: 'LEDGER_APPEND_FAILED', user: actor.user, agent: 'platform', args_digest: e.args_digest, task_id: e.task_id, policy, ledger: { written: false } });
+  }
+  project(c, { ...base, ledger });
 }
 
 export const res = (c: Ctx, httpStatus: number, outcomeCode: string, message: string, detail?: Record<string, unknown>): ActionResult => ({ httpStatus, outcomeCode, message, state: c.state, detail });

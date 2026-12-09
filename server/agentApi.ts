@@ -14,7 +14,7 @@ import { PERSONAS, PO_APPROVAL_THRESHOLD, type RequesterId } from '../src/contra
 import { rid } from '../services/shared/crypto.ts';
 import { loadSessionState, saveSessionState } from './engine/afiEngine.ts';
 import { brokerExchange } from './engine/broker.ts';
-import { type EngineDeps, mkCtx, recompute } from './engine/core.ts';
+import { type EngineDeps, mkCtx, recompute, rootSpan } from './engine/core.ts';
 import { oracleVendorPo, propose, serviceNowOnboard } from './engine/tools.ts';
 import type { AfiRuntimeEnv } from './handler.ts';
 import { parseOrCreateTraceparent } from '@c2pig/lab-runtime';
@@ -46,10 +46,15 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
 
 export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeDeps: (env: AfiRuntimeEnv) => EngineDeps): Promise<Response> {
   if (env.AGENT_API_ENABLED !== 'true') return json({ error: 'NOT_FOUND' }, 404);
+  const deps = makeDeps(env);
+  try { return await agentApiRoute(request, env, deps); }
+  finally { await deps.telemetry?.flush(); }
+}
+
+async function agentApiRoute(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Promise<Response> {
   const path = new URL(request.url).pathname.replace(/\/+$/, '');
   if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
   const kv = env.STATE_KV as StateStore | undefined;
-  const deps = makeDeps(env);
   const tp = parseOrCreateTraceparent(request.headers.get('traceparent')).traceparent;
   const body = await readJson(request);
   if (!body) return json({ error: 'BAD_REQUEST' }, 400);
@@ -70,9 +75,13 @@ export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeD
     const c = mkCtx(state, deps, tp);
     const maxAmount = Number(body.maxAmount ?? 0);
     const poMax = body.poMax === undefined ? undefined : Number(body.poMax);
-    const r = await brokerExchange(c, {
-      user: user as RequesterId, audience: body.audience, scopes: body.scopes as string[], taskId: String(body.taskId || rid('task')),
-      purpose: String(body.purpose || 'agent task').slice(0, 200), maxAmount: Number.isFinite(maxAmount) ? maxAmount : 0, ...(poMax !== undefined && Number.isFinite(poMax) ? { poMax } : {}), credential: bearer
+    const audience = body.audience;
+    const { r } = await rootSpan(c, 'agent_api.exchange', () => ({ 'agent_api.route': 'exchange', 'broker.audience': audience }), async () => {
+      const x = await brokerExchange(c, {
+        user: user as RequesterId, audience, scopes: body.scopes as string[], taskId: String(body.taskId || rid('task')),
+        purpose: String(body.purpose || 'agent task').slice(0, 200), maxAmount: Number.isFinite(maxAmount) ? maxAmount : 0, ...(poMax !== undefined && Number.isFinite(poMax) ? { poMax } : {}), credential: bearer
+      });
+      return { httpStatus: x.ok ? 200 : x.status, outcomeCode: x.ok ? 'OK' : x.code, r: x };
     });
     recompute(state);
     await saveSessionState(kv, state);
@@ -103,6 +112,7 @@ export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeD
     const state = await loadSessionState(kv, sid, deps);
     const c = mkCtx(state, deps, tp);
     const taskId = String(params.arguments?.taskId || rid('task'));
+    const { out } = await rootSpan(c, 'agent_api.tool_call', () => ({ 'agent_api.route': 'mcp', 'tool.name': tool.name }), async () => {
     const out = tool.name === 'servicenow_onboard_vendor'
       ? await serviceNowOnboard(c, user, token, taskId)
       : await (async () => {
@@ -113,6 +123,8 @@ export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeD
           }
           return r;
         })();
+    return { httpStatus: out.ok ? 200 : out.status, outcomeCode: out.ok ? 'OK' : out.code, out };
+    });
     recompute(state);
     await saveSessionState(kv, state);
     if (!out.ok) return json({ jsonrpc: '2.0', id, error: { code: -32001, message: `${out.code}: ${out.message}` } }, out.status);

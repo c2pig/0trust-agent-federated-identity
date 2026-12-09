@@ -5,6 +5,7 @@ import {
   sealNow, unrevoke, updatePolicies, type AfiEnv, type EngineDeps, type PolicyPatch
 } from './engine/afiEngine.ts';
 
+import { type ExporterHealth, exporterHealth } from '../services/telemetry/sink.ts';
 import { remoteAgentEnabled, runOnboardRemote } from './engine/remoteAgent.ts';
 import { resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
 
@@ -24,6 +25,8 @@ export interface RuntimeStatus {
   agentIdentity: string;
   serviceNow: 'pdi' | 'clone';
   allReal: boolean;
+  /** Operational telemetry exporter: configured flag and counts of what was sent and dropped (best effort, never evidence). */
+  telemetry: ExporterHealth;
 }
 
 export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promise<RuntimeStatus> {
@@ -31,16 +34,21 @@ export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promi
   const serviceNow = (await resolveServiceNowCredentials(env, deps.fetchImpl)) ? 'pdi' : 'clone';
   const revision = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.K_REVISION ?? 'local';
   const kmsReal = [token, approval, ledger].every((m) => m === 'gcp-cloud-kms');
-  return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi' };
+  return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi', telemetry: exporterHealth(env) };
 }
 
 /** One request handler shared by the Cloud Run (Hono) origin and the Cloudflare Pages Functions fallback. */
 export async function handleAfiRequest(request: Request, env: AfiRuntimeEnv, makeDeps: DepsFactory): Promise<Response> {
+  const deps = makeDeps(env);
+  try { return await route(request, env, deps); }
+  finally { await deps.telemetry?.flush(); } // bounded, never throws; Cloud Run throttles CPU after the response
+}
+
+async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '').replace(API_PREFIX, '') || '/';
   const method = request.method;
   const kv = env.STATE_KV as StateStore | undefined;
-  const deps = makeDeps(env);
 
   if (method === 'GET' && path === '/state') {
     const sid = sanitizeSessionId(request.headers.get('x-session-id') || url.searchParams.get('session'));

@@ -57,6 +57,27 @@ Release 1 (this repo, first deploy): stages 1 to 6 end to end on the sandbox Age
 ## Known limits of release 1
 Policies are TypeScript rules, not Rego yet. Sandbox signer keys are per instance, so a Pages-fallback session spanning isolate restarts fails ledger verification. The ledger lives in the session state (1 hour), not a permanent Firestore collection.
 
+## Telemetry (J09 phase 1)
+
+Operational telemetry is separate from audit evidence. The signed ledger is the evidence of record. Grafana is never evidence.
+
+```mermaid
+flowchart LR
+  D[Decision point: broker, gateway, approval, tools] --> L[Signed ledger row]
+  L -->|seq and hash| P[Canonical event projection]
+  D --> S[Engine spans]
+  P --> K[Per-request sink]
+  S --> K
+  K -->|OTLP traces, logs, metrics, bounded flush| G[Grafana Cloud]
+```
+
+- `services/telemetry/` holds the reason code taxonomy (`reasonCodes.ts`), the canonical event schema `afi.event/v1` (`canonical.ts`) and the per-request sink with exporter health counters (`sink.ts`). `tests/telemetry.test.ts` fails if the engine produces an outcome code that is not in the taxonomy.
+- `emit()` in `server/engine/core.ts` writes the ledger row first, then projects the same event (pseudonymous ids and hashes only, no tokens, emails or payloads). **Demo choice: a failed ledger write fails open**, with a critical `ledger.append_failed` event and the counter `afi.ledger.appends{result="failed"}`. Revisit fail closed before any production claim.
+- Spans: one root per engine request (`task` for agent scenarios, `approval.decide`, `chain.verify`, `control.*`, `agent_api.*`) with children `broker.exchange`, `gateway.decision`, `tool.call` and `ledger.append`. The root span id is the span id of the `traceparent` returned to the caller.
+- Metrics (cumulative, per instance): `afi.decisions{decision,reason_code,system,severity}`, `afi.ledger.appends{result}`, `afi.otlp.export{signal,result}`.
+- `/status` reports `telemetry: { configured, sent, dropped, errors, lastStatus, lastError, lastSuccessAt }`. Export is best effort and counted, never blocking beyond `OTLP_FLUSH_TIMEOUT_MS`.
+- Terraform defaults `otlp_endpoint` and `otlp_auth_header_secret_id` to the live Grafana settings so a plain apply keeps export on.
+
 ## Operations
 - `GET /api/agent-federated-identity/status` reports, per instance, which parts run for real and which on doubles: the three signer modes, the Agent Identity verifier, ServiceNow (`pdi` or `clone`) and the Cloud Run revision. It returns modes only, never key material or credentials.
 - `npm run smoke -- <base-url> [--expect-kms]` runs the same M1 to M4 flow as `tests/missions.test.ts` over HTTP (shared code in `tests/missionFlow.ts`) and prints a pass/fail table. Direct Cloud Run needs `LAB_ROUTER_SECRET` in the environment; `new-lab.0trust.dev` needs `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` (an Access service token). Use it after every deploy instead of a hand-written check.
