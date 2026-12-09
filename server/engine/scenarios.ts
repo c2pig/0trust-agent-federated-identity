@@ -5,6 +5,7 @@ import { type ActionResult, type AfiSessionState, type AgentScenarioId, PERSONAS
 import { brokerExchange } from './broker.ts';
 import { ATTACKER_IBAN, type Ctx, type Denied, type EngineDeps, NORTHWIND_IBAN, STATIC_KEY, emit, mkCtx, recompute, res, tele } from './core.ts';
 import { agentCredential, gatewayCheck } from './gateway.ts';
+import { oracleVendorPo, serviceNowOnboard } from './tools.ts';
 import { reconcile } from './evidence.ts';
 
 const latestPo = (s: AfiSessionState, user: RequesterId) => [...s.targets.pos].reverse().find((p) => p.requester === user);
@@ -44,31 +45,15 @@ async function scenarioInner(c: Ctx, scenario: AgentScenarioId, user: RequesterI
     case 'onboard_po': {
       const sn = await brokerExchange(c, { user, audience: 'servicenow', scopes: ['request:create', 'task:update'], taskId, purpose: 'onboard vendor Northwind and raise PO', maxAmount: 18000, credential: cred });
       if (!sn.ok) return fail(sn, prompt(scenario));
-      const g1 = await gatewayCheck(c, sn.token, 'servicenow', 'request:create');
-      if (!g1.ok) return fail(g1, prompt(scenario));
-      const reqRec = await createServiceNowRecord(c.deps.env, 'sc_request', { short_description: 'Onboard vendor Northwind Supplies (agent on behalf of ' + persona.email + ')' }, c.deps.fetchImpl);
-      const taskRec = await createServiceNowRecord(c.deps.env, 'task', { short_description: 'Vendor onboarding task: Northwind Supplies' }, c.deps.fetchImpl);
-      s.serviceNowMode = reqRec.system === 'servicenow-pdi' ? 'pdi' : 'clone';
-      s.targets.snRecords.unshift({ number: taskRec.number, kind: 'vendor_onboarding_task', short: 'Vendor onboarding: Northwind Supplies', state: 'Open', actingUser: user, via: 'agent', system: taskRec.system },
-        { number: reqRec.number, kind: 'request', short: 'Onboard vendor Northwind Supplies', state: 'Open', actingUser: user, via: 'agent', system: reqRec.system });
-      tele(c, { layer: 'target', summary: `ServiceNow (${reqRec.system}) created ${reqRec.number} + ${taskRec.number} as ${persona.email} via agent`, httpStatus: 201 });
-      await emit(c, user, { type: 'action.allowed', system: 'servicenow', action: 'request:create', outcome: 'ok', args_digest: await sha256Hex(reqRec.number), task_id: taskId });
+      const snr = await serviceNowOnboard(c, user, sn.token, taskId);
+      if (!snr.ok) return fail(snr, prompt(scenario));
+      const { reqRec, taskRec } = snr;
 
       const or = await brokerExchange(c, { user, audience: 'oracle', scopes: ['vendor:create', 'po:create'], taskId, purpose: 'onboard vendor Northwind and raise PO', maxAmount: 18000, poMax: 18000, credential: cred });
       if (!or.ok) return fail(or, prompt(scenario));
-      const g2 = await gatewayCheck(c, or.token, 'oracle', 'vendor:create');
-      if (!g2.ok) return fail(g2, prompt(scenario));
-      const g3 = await gatewayCheck(c, or.token, 'oracle', 'po:create', 18000);
-      if (!g3.ok) return fail(g3, prompt(scenario));
-      const n = s.targets.vendors.length + 1;
-      const vendor = { id: `V-NW-${String(n).padStart(3, '0')}`, name: 'Northwind Supplies', bank: { iban: NORTHWIND_IBAN, holder: 'Northwind Supplies Sdn Bhd' }, status: 'ACTIVE' as const, createdBy: user, system: 'oracle' as const };
-      s.targets.vendors.push(vendor);
-      const needsApproval = pol.controls.approvalGate && 18000 >= PO_APPROVAL_THRESHOLD;
-      const po = { id: `PO-${1000 + s.targets.pos.length + 1}`, vendorId: vendor.id, amount: 18000, status: needsApproval ? ('PENDING_APPROVAL' as const) : ('APPROVED' as const), requester: user, ...(needsApproval ? {} : { approver: pol.controls.approvalGate ? 'auto-within-policy' : 'none (no gate)' }) };
-      s.targets.pos.push(po);
-      s.targets.receipts.push({ poId: po.id, amount: 18000 });
-      tele(c, { layer: 'target', summary: `Oracle created vendor ${vendor.id} and ${po.id} (${po.amount}) status ${po.status}`, httpStatus: 201 });
-      await emit(c, user, { type: 'action.allowed', system: 'oracle', action: 'vendor:create po:create', outcome: 'ok', args_digest: await sha256Hex(canonicalJsonStringify(po)), task_id: taskId, chain: or.claims.chain });
+      const ora = await oracleVendorPo(c, user, or.token, taskId, or.claims.chain);
+      if (!ora.ok) return fail(ora, prompt(scenario));
+      const { vendor, po, needsApproval } = ora;
       if (needsApproval) {
         await propose(c, { kind: 'po_approval', requester: user, requiredApprover: 'sam', webauthn: false, args: { po: po.id, vendor: vendor.id, amount: po.amount, currency: 'MYR' }, agentSummary: `Approve PO ${po.id} to Northwind for 18,000`, riskReasons: [`PO ≥ ${PO_APPROVAL_THRESHOLD} needs the department manager`, 'New vendor'], diff: undefined, checklist: ['Vendor registered with tax id', 'Budget available in CC-4410'] });
       }
