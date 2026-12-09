@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AGENT } from '../src/contracts/afiContract.ts';
-import { GoogleAgentIdentityVerifier, SandboxAgentIdentity } from '../services/identity/agentIdentity.ts';
+import { agentSpiffeId } from '../server/engine/agentRuntime.ts';
+import { GoogleAgentIdentityVerifier, SandboxAgentIdentity, registerAgentSpiffeIds } from '../services/identity/agentIdentity.ts';
 import { KmsSigner } from '../services/kms/signer.ts';
 import { appendLedger, emptyEvidence, sealBatch, verifyBatches, verifyLedger } from '../services/ledger/ledger.ts';
 import { createServiceNowRecord, resetServiceNowCache, resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
@@ -42,10 +43,65 @@ describe('agent identity', () => {
     assert.equal((await id.verify('svc-static-key')).ok, false);
   });
   it('Google verifier fails closed on malformed or unknown credentials', async () => {
-    const v = new GoogleAgentIdentityVerifier('https://broker.example', {}, (async () => Response.json({ keys: [] })) as typeof fetch);
+    const v = new GoogleAgentIdentityVerifier({ audience: 'https://broker.example', issuer: ISSUER, fetchImpl: (async () => Response.json({ keys: [] })) as typeof fetch });
     assert.equal((await v.verify(undefined)).ok, false);
     assert.equal((await v.verify('a.b')).ok, false);
     assert.equal((await v.verify('x.y.z')).ok, false);
+  });
+});
+
+const ISSUER = 'https://sts.googleapis.com/v1/projects/1/locations/global/workloadIdentityPools/agents.global.proj-1.system.id.goog';
+const SUB = 'spiffe://agents.global.proj-1.system.id.goog/resources/aiplatform/projects/1/locations/us-central1/reasoningEngines/9';
+const AUD = 'https://broker.example';
+const b64 = (o: unknown) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
+
+describe('google agent identity verifier', () => {
+  async function setup(opts: { fetches?: { n: number } } = {}) {
+    const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+    const jwk = { ...(await crypto.subtle.exportKey('jwk', kp.publicKey)), kid: 'k1' };
+    const fetchImpl = (async (url: string | URL | Request) => {
+      if (opts.fetches) opts.fetches.n++;
+      const u = String(url);
+      if (u === `${ISSUER}/.well-known/openid-configuration`) return Response.json({ issuer: ISSUER, jwks_uri: `${ISSUER}/openid/jwks` });
+      if (u === `${ISSUER}/openid/jwks`) return Response.json({ keys: [jwk] });
+      return new Response('no', { status: 404 });
+    }) as typeof fetch;
+    const mint = async (over: Record<string, unknown> = {}, kid = 'k1') => {
+      const now = Math.floor(Date.now() / 1000);
+      const h = b64({ alg: 'RS256', typ: 'JWT', kid });
+      const p = b64({ iss: ISSUER, sub: SUB, aud: [AUD], iat: now, exp: now + 43_200, ...over });
+      const sig = Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', kp.privateKey, new TextEncoder().encode(`${h}.${p}`))).toString('base64url');
+      return `${h}.${p}.${sig}`;
+    };
+    registerAgentSpiffeIds(SUB);
+    return { fetchImpl, mint, verifier: new GoogleAgentIdentityVerifier({ audience: AUD, issuer: ISSUER, fetchImpl }) };
+  }
+  it('accepts a fresh token and maps the SPIFFE sub directly', async () => {
+    const { verifier, mint } = await setup();
+    assert.deepEqual(await verifier.verify(await mint()), { ok: true, spiffeId: SUB });
+  });
+  it('rejects wrong issuer, audience, sub, stale iat, and bad signature', async () => {
+    const { verifier, mint } = await setup();
+    const now = Math.floor(Date.now() / 1000);
+    assert.equal((await verifier.verify(await mint({ iss: 'https://accounts.google.com' }))).reason, 'BAD_ISSUER');
+    assert.equal((await verifier.verify(await mint({ aud: ['https://other'] }))).reason, 'BAD_AUDIENCE');
+    assert.equal((await verifier.verify(await mint({ sub: 'spiffe://evil/agent' }))).reason, 'UNKNOWN_SPIFFE_ID');
+    assert.equal((await verifier.verify(await mint({ iat: now - 600 }))).reason, 'TOKEN_TOO_OLD');
+    assert.equal((await verifier.verify(await mint({ exp: now - 120 }))).reason, 'EXPIRED');
+    const good = await mint();
+    assert.equal((await verifier.verify(`${good.slice(0, -4)}AAAA`)).reason, 'BAD_SIGNATURE');
+  });
+  it('caches the JWKS and refetches once for an unknown kid', async () => {
+    const fetches = { n: 0 };
+    const { verifier, mint } = await setup({ fetches });
+    await verifier.verify(await mint());
+    await verifier.verify(await mint());
+    assert.equal(fetches.n, 2); // discovery + jwks, once
+    assert.equal((await verifier.verify(await mint({}, 'unknown'))).reason, 'UNKNOWN_KID'); // within a minute: no refetch
+    assert.equal(fetches.n, 2);
+  });
+  it('derives the SPIFFE id from the issuer trust domain and the engine resource', () => {
+    assert.equal(agentSpiffeId(ISSUER, 'projects/1/locations/us-central1/reasoningEngines/9'), SUB);
   });
 });
 

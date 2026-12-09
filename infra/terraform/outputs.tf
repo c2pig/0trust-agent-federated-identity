@@ -24,3 +24,8 @@ output "servicenow_secret_id" {
   value       = google_secret_manager_secret.servicenow_integration.secret_id
   description = "Add the integration user with scripts/set-servicenow-secret.sh; the app picks it up within 5 minutes."
 }
+
+output "agent_identity_issuer" {
+  value       = local.agent_issuer
+  description = "Issuer the Broker requires on agent ID tokens."
+}

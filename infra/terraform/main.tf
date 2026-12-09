@@ -12,7 +12,15 @@ locals {
     approval = "key-approval-es256"
     ledger   = "key-ledger-es256"
   }
-  key_version_ids = { for k, key in google_kms_crypto_key.signer : k => "${key.id}/cryptoKeyVersions/1" }
+  # Agent Identity trust domain for a project without an organization (proven in the 2026-12-08 spike).
+  agent_trust_domain = "agents.global.proj-${data.google_project.this.number}.system.id.goog"
+  agent_issuer       = "https://sts.googleapis.com/v1/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${local.agent_trust_domain}"
+  agent_real         = var.agent_engine_resource != ""
+  key_version_ids    = { for k, key in google_kms_crypto_key.signer : k => "${key.id}/cryptoKeyVersions/1" }
+}
+
+data "google_project" "this" {
+  project_id = var.gcp_project_id
 }
 
 # ==============================================================================
@@ -143,8 +151,13 @@ module "cloud_run_lab" {
       GCP_KMS_APPROVAL_KEY_VERSION    = local.key_version_ids["approval"]
       GCP_KMS_LEDGER_KEY_VERSION      = local.key_version_ids["ledger"]
       KMS_SANDBOX_FALLBACK            = "false"
-      AGENT_IDENTITY_SANDBOX_FALLBACK = "true"
+      AGENT_IDENTITY_SANDBOX_FALLBACK = local.agent_real ? "false" : "true"
     },
+    local.agent_real ? {
+      AGENT_IDENTITY_ISSUER   = local.agent_issuer
+      AGENT_IDENTITY_AUDIENCE = var.agent_identity_audience
+      AGENT_ENGINE_RESOURCE   = var.agent_engine_resource
+    } : {},
     var.otlp_endpoint != "" ? { OTLP_ENDPOINT = var.otlp_endpoint } : {}
   )
 
@@ -176,4 +189,38 @@ resource "google_secret_manager_secret_iam_member" "runtime_servicenow_reader" {
   secret_id = google_secret_manager_secret.servicenow_integration.secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${module.cloud_run_lab.service_account_email}"
+}
+
+# ==============================================================================
+# Plane 4 · Vertex AI Agent Runtime agent with Agent Identity (release 2)
+# The agent itself is deployed from agent/deploy.py (the SDK is the supported path, scale-to-zero, about $1-3 a month).
+# Terraform owns only the IAM around it:
+#   - the lab runtime may call the agent (roles/aiplatform.user: reasoningEngines.query),
+#   - the platform-granted default access binding for every Agent Identity agent in this project, imported so it is tracked.
+# ==============================================================================
+resource "google_project_service" "aiplatform" {
+  project            = var.gcp_project_id
+  service            = "aiplatform.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_project_iam_member" "runtime_agent_caller" {
+  count = local.agent_real ? 1 : 0
+
+  project = var.gcp_project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${module.cloud_run_lab.service_account_email}"
+}
+
+# Google added this binding automatically when the first Agent Identity agent was deployed (spike, 2026-12-08).
+# It covers every Agent Identity agent in the project (model predict, logs, metrics, traces).
+resource "google_project_iam_member" "agent_default_access" {
+  project = var.gcp_project_id
+  role    = "roles/aiplatform.agentDefaultAccess"
+  member  = "principalSet://${local.agent_trust_domain}/attribute.platformContainer/aiplatform/projects/${data.google_project.this.number}"
+}
+
+import {
+  to = google_project_iam_member.agent_default_access
+  id = "${var.gcp_project_id} roles/aiplatform.agentDefaultAccess principalSet://${local.agent_trust_domain}/attribute.platformContainer/aiplatform/projects/${data.google_project.this.number}"
 }

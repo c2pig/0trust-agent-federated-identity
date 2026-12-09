@@ -8,13 +8,24 @@ import type { ServiceNowEnv } from '../../services/targets/servicenow.ts';
 import { type ActionResult, type AfiSessionState, type ApproverId, EMPTY_AUDIT, KV_KEY_PREFIX, PERSONAS, type RequesterId, SESSION_TTL_SECONDS, type TelemetryEvent, cloneDefaultPolicies } from '../../src/contracts/afiContract.ts';
 
 export { KV_KEY_PREFIX, SESSION_TTL_SECONDS };
-export type AfiEnv = KmsEnv & ServiceNowEnv & { GCP_PROJECT_ID?: string; AGENT_IDENTITY_SANDBOX_FALLBACK?: string };
+export type AfiEnv = KmsEnv & ServiceNowEnv & {
+  GCP_PROJECT_ID?: string;
+  AGENT_IDENTITY_SANDBOX_FALLBACK?: string;
+  /** Agent Identity trust-domain issuer (https://sts.googleapis.com/v1/projects/<num>/locations/global/workloadIdentityPools/<trust domain>). */
+  AGENT_IDENTITY_ISSUER?: string;
+  /** Broker URL the agent mints its ID token for. */
+  AGENT_IDENTITY_AUDIENCE?: string;
+  /** projects/<num>/locations/<region>/reasoningEngines/<id> of the deployed agent. Its SPIFFE id is derived from this and the issuer. */
+  AGENT_ENGINE_RESOURCE?: string;
+};
 
 export interface EngineDeps {
   env: AfiEnv;
   signers: { token: KmsSigner; approval: KmsSigner; ledger: KmsSigner; agentSandbox: KmsSigner };
   sandboxIdentity: SandboxAgentIdentity;
   verifier: AgentIdentityVerifier;
+  /** Real Agent Runtime agent: asks the deployed agent for a fresh Agent Identity ID token. Absent in sandbox mode. */
+  agentCredentialSource?: () => Promise<string>;
   fetchImpl?: typeof fetch;
 }
 
