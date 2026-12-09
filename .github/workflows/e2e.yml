@@ -1,10 +1,8 @@
 name: E2E (live browser journey)
 
-# Manual and weekly only, to protect the Actions minutes quota. Authenticates through Cloudflare Access with the E2E service token.
+# Manual only, to protect the Actions minutes quota. Authenticates through Cloudflare Access with the E2E service token.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
