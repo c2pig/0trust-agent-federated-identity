@@ -37,7 +37,7 @@ export async function runOnboardRemote(kv: StateStore | undefined, sid: string, 
     if (po) state.lastPoId = po.id;
     const reply = `Done by the agent on Agent Runtime: ${po?.id ?? 'PO'} (${po?.status ?? 'created'}).`;
     state.chat = [...state.chat, { at, user, role: 'user' as const, text: 'Onboard Northwind and raise PO 18,000' }, { at, user, role: 'agent' as const, text: reply }].slice(-40);
-    out = res(c, 200, 'OK', `${reply} The agent exchanged its own identity for 5-minute delegated tokens and called the MCP tools. ${po?.status === 'PENDING_APPROVAL' ? 'PO is waiting for Sam (approval gate).' : ''}`, { po: po?.id, remote: true });
+    out = res(c, 200, 'OK', `${reply} The agent exchanged its own identity for 5-minute delegated tokens and called the MCP tools. ${po?.status === 'PENDING_APPROVAL' ? 'PO is waiting for Sam (approval gate).' : ''}`, { po: po?.id, legacy: false, remote: true });
   } else {
     const code = run.code ?? 'AGENT_RUN_FAILED';
     state.chat = [...state.chat, { at, user, role: 'user' as const, text: 'Onboard Northwind and raise PO 18,000' }, { at, user, role: 'agent' as const, text: `Blocked: ${code}. ${run.message ?? ''}` }].slice(-40);
