@@ -7,6 +7,8 @@ if (process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET) {
   headers['CF-Access-Client-Id'] = process.env.CF_ACCESS_CLIENT_ID;
   headers['CF-Access-Client-Secret'] = process.env.CF_ACCESS_CLIENT_SECRET;
 }
+// The router treats a service-token call without a CI run id as an incident (J09 phase 1b). GitHub sets GITHUB_RUN_ID in Actions.
+if (process.env.GITHUB_RUN_ID) headers['X-CI-Run-Id'] = process.env.GITHUB_RUN_ID;
 
 export default defineConfig({
   testDir: 'e2e',
