@@ -19,3 +19,6 @@ class ProcureAgent:
 
     def register_operations(self) -> dict[str, list[str]]:
         return {"": ["mint_credential"]}
+
+
+agent = ProcureAgent()
