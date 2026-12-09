@@ -79,7 +79,7 @@ variable "agent_engine_resource" {
 
 variable "agent_identity_audience" {
   type        = string
-  default     = "https://new-lab.0trust.dev/agent-federated-identity"
+  default     = "https://lab.0trust.dev/agent-federated-identity"
   description = "Audience the agent mints its ID token for and the Broker requires."
 }
 

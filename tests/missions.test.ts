@@ -18,7 +18,7 @@ function pagesCaller(sid: string): Caller {
   const kv = new MemoryKvAdapter({ labSlug: 'agent-federated-identity' });
   return (method, path, body) =>
     pagesOnRequest({
-      request: new Request(`https://new-lab.0trust.dev${P}${path}`, { method, headers: { 'Content-Type': 'application/json', 'X-Session-Id': sid }, body: body ? JSON.stringify({ session_id: sid, ...body }) : undefined }),
+      request: new Request(`https://lab.0trust.dev${P}${path}`, { method, headers: { 'Content-Type': 'application/json', 'X-Session-Id': sid }, body: body ? JSON.stringify({ session_id: sid, ...body }) : undefined }),
       env: { ENVIRONMENT: 'development', LAB_SLUG: 'agent-federated-identity', STATE_KV: kv }
     });
 }

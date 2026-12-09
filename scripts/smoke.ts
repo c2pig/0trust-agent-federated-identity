@@ -2,7 +2,7 @@
  * Live smoke test: runs the same M1-M4 mission flow as the unit tests, over HTTP, against a deployed origin.
  *
  *   npm run smoke -- https://zerotrust-lab-agent-p2p-<hash>-uc.a.run.app      # direct Cloud Run (needs LAB_ROUTER_SECRET)
- *   npm run smoke -- https://new-lab.0trust.dev                               # through Access + router (needs CF_ACCESS_CLIENT_ID/SECRET)
+ *   npm run smoke -- https://lab.0trust.dev                               # through Access + router (needs CF_ACCESS_CLIENT_ID/SECRET)
  *   npm run smoke -- http://localhost:6188                                    # local `npm run dev:api`
  *
  * Optional: --expect-kms fails unless all three signers report gcp-cloud-kms.
