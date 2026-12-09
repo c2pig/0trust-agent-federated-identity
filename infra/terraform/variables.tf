@@ -82,3 +82,21 @@ variable "agent_identity_audience" {
   default     = "https://new-lab.0trust.dev/agent-federated-identity"
   description = "Audience the agent mints its ID token for and the Broker requires."
 }
+
+variable "agent_api_enabled" {
+  type        = bool
+  default     = false
+  description = "Release 2.5: serve the agent-only API (/agent-api/exchange and /agent-api/mcp). Off by default."
+}
+
+variable "agent_runs_remote" {
+  type        = bool
+  default     = false
+  description = "Release 2.5: run the vendor onboarding on the Agent Runtime agent through the agent API. Needs agent_api_enabled, agent_api_base_url and agent_engine_resource."
+}
+
+variable "agent_api_base_url" {
+  type        = string
+  default     = ""
+  description = "Cloud Run run.app origin the agent calls (the exact host registered in Agent Registry), no trailing slash."
+}
