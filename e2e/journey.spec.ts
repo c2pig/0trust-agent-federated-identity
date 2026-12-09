@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-test('procure-to-pay lab loads behind Access with both panes and a healthy API', async ({ page, request }) => {
+test('procure-to-pay lab loads behind Access with both panes and a lease-gated API', async ({ page, request }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
-  const status = await request.get('/api/agent-federated-identity/status');
-  expect(status.ok(), 'status endpoint reachable through Access').toBeTruthy();
+  // The router lease-gates /api/* behind a Turnstile-protected 5-minute lease, so unauthenticated API calls
+  // correctly answer 423 LEASE_REQUIRED. Assert the gate is closed; API flows are covered by `npm run smoke`.
+  const api = await request.get('/api/agent-federated-identity/status');
+  expect(api.status(), 'API is lease-gated at the router').toBe(423);
 
   await page.goto('/agent-federated-identity');
   await expect(page.getByText('Procurement Desk').first()).toBeVisible({ timeout: 30_000 });
