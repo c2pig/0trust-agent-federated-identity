@@ -7,7 +7,7 @@ import { createRuntime, toDeps } from './engine/runtime.ts';
 export { verifyRouterSecret };
 export type CloudRunEnv = AfiRuntimeEnv;
 
-const runtimeExtras = (): Partial<CloudRunEnv> => ({
+export const runtimeExtras = (): Partial<CloudRunEnv> => ({
   GCP_PROJECT_ID: process.env.GCP_PROJECT_ID,
   GCP_KMS_TOKEN_KEY_VERSION: process.env.GCP_KMS_TOKEN_KEY_VERSION,
   GCP_KMS_APPROVAL_KEY_VERSION: process.env.GCP_KMS_APPROVAL_KEY_VERSION,
@@ -22,7 +22,10 @@ const runtimeExtras = (): Partial<CloudRunEnv> => ({
   AGENT_API_BASE_URL: process.env.AGENT_API_BASE_URL,
   SERVICENOW_INSTANCE_URL: process.env.SERVICENOW_INSTANCE_URL,
   SERVICENOW_CREDENTIALS: process.env.SERVICENOW_CREDENTIALS,
-  SERVICENOW_CLONE_ONLY: process.env.SERVICENOW_CLONE_ONLY
+  SERVICENOW_CLONE_ONLY: process.env.SERVICENOW_CLONE_ONLY,
+  EVIDENCE_BUCKET: process.env.EVIDENCE_BUCKET,
+  EVIDENCE_RETENTION_DAYS: process.env.EVIDENCE_RETENTION_DAYS,
+  OTLP_FLUSH_TIMEOUT_MS: process.env.OTLP_FLUSH_TIMEOUT_MS
 });
 
 export function createCloudRunApp(options?: { env?: CloudRunEnv; kv?: StateStore; fetchImpl?: typeof fetch }) {
