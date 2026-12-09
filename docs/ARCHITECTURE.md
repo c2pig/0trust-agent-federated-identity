@@ -14,7 +14,7 @@
   ├ Gateway         verify sig, aud, scope, limits, revocation (root sid) ─▶ SoD ─▶ risk gate ─▶ target
   ├ Approval        canonical render, args-hash bound, single-use, KMS-signed token (WebAuthn flag)
   ├ Targets         ServiceNow (real PDI when an integration user exists, else clone) · Oracle ERP clone (vendor, PO, receipt, invoice, match, payment)
-  └ Evidence        canonical event ─▶ hash-chained KMS-signed ledger ─▶ Merkle-sealed batches (Object Lock emulated; R2 in release 2) ─▶ reconciler ─▶ ISO/SOX pack
+  └ Evidence        canonical event ─▶ hash-chained KMS-signed ledger ─▶ Merkle-sealed batches, every row and batch copied to a retention-locked Cloud Storage bucket (90-day claim) ─▶ reconciler ─▶ ISO/SOX pack
                                   │
                                   ▼  Firestore lab:agent-federated-identity:<sid> (1h TTL) · Grafana OTLP (operations only)
 ```
@@ -42,7 +42,7 @@ User · untrusted agent runtime · Broker · Gateway · each target domain · ev
 | Cloud KMS ES256 signing for delegated tokens, approval tokens and ledger rows (three keys in `kr-agent-p2p`) | Ephemeral P-256 doubles when `KMS_SANDBOX_FALLBACK=true` (CI, Pages fallback; logs a warning in production) |
 | ServiceNow PDI REST calls with a dedicated integration user, read at runtime from Secret Manager `afi-servicenow-integration` (Terraform owns the empty secret and the runtime SA's accessor binding; `scripts/set-servicenow-secret.sh` adds the credential with a hidden prompt, so it never passes through tfvars, CI or chat, and rotation needs no apply or redeploy) | In-memory clone when no credentials, `SERVICENOW_CLONE_ONLY=true`, or the PDI is asleep (warning logged) |
 | JWKS endpoint for delegated tokens | Oracle ERP is always an emulated clone (the source of truth for this lab) |
-| Hash-chained, signed ledger, Merkle-sealed batches, reconciler | Write-once archive is an Object Lock emulation in release 1; R2 Object Lock in release 2 |
+| Hash-chained, signed ledger, Merkle-sealed batches, reconciler | Write-once archive is a Cloud Storage bucket with a locked 90-day retention policy (J09 phase 3). Without `EVIDENCE_BUCKET` (tests, Pages fallback) an in-memory double is used and `/status` says `memory-sandbox`. 7 years is the production target, not the claim |
 | Vertex AI Agent Runtime agent with Agent Identity (`agent/`, scale to zero), verified by the Broker (`GoogleAgentIdentityVerifier`) when `AGENT_ENGINE_RESOURCE` is set | Sandbox Agent Identity: a test-signed JWT with a SPIFFE-style subject (`SandboxAgentIdentity`) when no engine is configured |
 
 ## Agent Identity status ([CONFIRM] items from J06, checked against Google's docs on 2026-12-08)
@@ -77,6 +77,23 @@ flowchart LR
 - Metrics (cumulative, per instance): `afi.decisions{decision,reason_code,system,severity}`, `afi.ledger.appends{result}`, `afi.otlp.export{signal,result}`.
 - `/status` reports `telemetry: { configured, sent, dropped, errors, lastStatus, lastError, lastSuccessAt }`. Export is best effort and counted, never blocking beyond `OTLP_FLUSH_TIMEOUT_MS`.
 - Terraform defaults `otlp_endpoint` and `otlp_auth_header_secret_id` to the live Grafana settings so a plain apply keeps export on.
+
+## Evidence store (J09 phase 3)
+
+```mermaid
+flowchart LR
+  E[emit: signed ledger row] --> Q[Per-request evidence queue]
+  S[Seal: Merkle batch, signed] --> Q
+  Q -->|create-only, before the response returns| B[(Cloud Storage bucket, locked 90-day retention)]
+  B --> A[Auditor read-only role]
+  E -.->|redacted projection| G[Grafana, not evidence]
+```
+
+- Bucket `<project>-afi-evidence` (Terraform): locked retention policy (default 90 days, `evidence_retention_days`), uniform access, public access prevented, lifecycle delete the day after retention ends. A locked policy can be extended, never shortened.
+- The runtime service account holds `roles/storage.objectCreator` only: it cannot overwrite or delete, even before retention ends. Writes use `ifGenerationMatch=0`; object keys embed the last row hash, so an identical retry is a success and a reset session never collides. Auditors get `roles/storage.objectViewer` via `evidence_auditor_members`.
+- Keys: `ledger/<session>/<firstSeq>-<lastSeq>-<hash12>.json` (rows) and `batches/<session>/<batch>-<root12>.json` (sealed batch). Content is pseudonymous ids, hashes and KMS signatures only.
+- Demo choice (KB): a failed evidence write does not fail the action. It is counted (`afi.evidence.writes{result="failed"}`) and raised as a critical `evidence.store_failed` event. Revisit fail closed before any production claim.
+- `/status` reports `evidence: { mode, retentionDays }`.
 
 ## Operations
 - `GET /api/agent-federated-identity/status` reports, per instance, which parts run for real and which on doubles: the three signer modes, the Agent Identity verifier, ServiceNow (`pdi` or `clone`) and the Cloud Run revision. It returns modes only, never key material or credentials.

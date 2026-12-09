@@ -51,8 +51,11 @@ async function merkleRoot(hashes: string[]): Promise<string> {
   return level[0];
 }
 
-/** Seal everything appended since the last batch into a signed Merkle batch (Object-Lock emulation; R2 COMPLIANCE in release 2). */
-export async function sealBatch(ev: EvidenceState, signer: KmsSigner): Promise<SealedBatch | null> {
+/** Seal everything appended since the last batch into a signed Merkle batch. Durable and locked when the evidence bucket is configured. */
+export interface SealOptions { retentionDays?: number; mode?: SealedBatch['mode'] }
+export async function sealBatch(ev: EvidenceState, signer: KmsSigner, opts: SealOptions = {}): Promise<SealedBatch | null> {
+  const days = opts.retentionDays ?? 90;
+  const mode = opts.mode ?? 'object-lock-emulated';
   const from = (ev.batches.at(-1)?.toSeq ?? 0) + 1;
   const rows = ev.ledger.filter((r) => r.seq >= from);
   if (!rows.length) return null;
@@ -61,8 +64,11 @@ export async function sealBatch(ev: EvidenceState, signer: KmsSigner): Promise<S
   const { jws } = await signer.sign('batch+jwt', { id, root, from, to: rows.at(-1)!.seq });
   const batch: SealedBatch = {
     id, fromSeq: from, toSeq: rows.at(-1)!.seq, merkleRoot: root, sig: jws,
-    retention: 'COMPLIANCE · 7 years (documented; demo prefix expires with the lab)', mode: 'object-lock-emulated',
-    lockedUntil: new Date(Date.now() + 7 * 365 * 86_400_000).toISOString()
+    retention: mode === 'gcs-retention-lock'
+      ? `Retention lock · ${days} days (bucket policy locked; 7 years is the production target, not this claim)`
+      : `Emulated retention · ${days} days (no durable bucket in this environment)`,
+    mode,
+    lockedUntil: new Date(Date.now() + days * 86_400_000).toISOString()
   };
   ev.batches.push(batch);
   return batch;

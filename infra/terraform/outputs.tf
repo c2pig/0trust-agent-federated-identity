@@ -29,3 +29,8 @@ output "agent_identity_issuer" {
   value       = local.agent_issuer
   description = "Issuer the Broker requires on agent ID tokens."
 }
+
+output "evidence_bucket_name" {
+  value       = google_storage_bucket.evidence.name
+  description = "Retention-locked bucket holding signed ledger rows and sealed batches."
+}

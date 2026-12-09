@@ -16,7 +16,7 @@ import { loadSessionState, saveSessionState } from './engine/afiEngine.ts';
 import { brokerExchange } from './engine/broker.ts';
 import { type EngineDeps, mkCtx, recompute, rootSpan } from './engine/core.ts';
 import { oracleVendorPo, propose, serviceNowOnboard } from './engine/tools.ts';
-import type { AfiRuntimeEnv } from './handler.ts';
+import { finishRequest, type AfiRuntimeEnv } from './handler.ts';
 import { parseOrCreateTraceparent } from '@c2pig/lab-runtime';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -48,7 +48,7 @@ export async function handleAgentApi(request: Request, env: AfiRuntimeEnv, makeD
   if (env.AGENT_API_ENABLED !== 'true') return json({ error: 'NOT_FOUND' }, 404);
   const deps = makeDeps(env);
   try { return await agentApiRoute(request, env, deps); }
-  finally { await deps.telemetry?.flush(); }
+  finally { await finishRequest(deps); }
 }
 
 async function agentApiRoute(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Promise<Response> {
@@ -56,6 +56,7 @@ async function agentApiRoute(request: Request, env: AfiRuntimeEnv, deps: EngineD
   if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
   const kv = env.STATE_KV as StateStore | undefined;
   const tp = parseOrCreateTraceparent(request.headers.get('traceparent')).traceparent;
+  deps.tp = tp;
   const body = await readJson(request);
   if (!body) return json({ error: 'BAD_REQUEST' }, 400);
 

@@ -48,7 +48,7 @@ module "agent_federated_identity_pages" {
 # Left enabled on destroy.
 # ==============================================================================
 resource "google_project_service" "lab_apis" {
-  for_each = toset(["cloudkms.googleapis.com"])
+  for_each = toset(["cloudkms.googleapis.com", "storage.googleapis.com"])
 
   project            = var.gcp_project_id
   service            = each.value
@@ -161,7 +161,8 @@ module "cloud_run_lab" {
     var.agent_api_enabled ? { AGENT_API_ENABLED = "true" } : {},
     var.agent_runs_remote ? { AGENT_RUNS_REMOTE = "true" } : {},
     var.agent_api_base_url != "" ? { AGENT_API_BASE_URL = var.agent_api_base_url } : {},
-    var.otlp_endpoint != "" ? { OTLP_ENDPOINT = var.otlp_endpoint } : {}
+    var.otlp_endpoint != "" ? { OTLP_ENDPOINT = var.otlp_endpoint } : {},
+    { EVIDENCE_BUCKET = google_storage_bucket.evidence.name, EVIDENCE_RETENTION_DAYS = tostring(var.evidence_retention_days) }
   )
 
   secret_env_vars = var.otlp_auth_header_secret_id != "" ? { OTLP_AUTH_HEADER = var.otlp_auth_header_secret_id } : {}
@@ -226,4 +227,59 @@ resource "google_project_iam_member" "agent_default_access" {
 import {
   to = google_project_iam_member.agent_default_access
   id = "${var.gcp_project_id} roles/aiplatform.agentDefaultAccess principalSet://${local.agent_trust_domain}/attribute.platformContainer/aiplatform/projects/${data.google_project.this.number}"
+}
+
+# ==============================================================================
+# Plane 4 · Evidence store (J09 phase 3): signed ledger rows and sealed batches, write-once.
+#   - Retention policy, locked: objects cannot be deleted or replaced until retention ends (default 90 days, KB 2026-12-09).
+#   - The runtime service account can only create objects (objectCreator). It cannot overwrite or delete, even before retention ends.
+#   - Auditors get read-only access through evidence_auditor_members. Public access is prevented.
+#   - Lifecycle deletes objects the day after retention ends, which caps storage cost. Cost at demo scale is cents per month.
+# A locked retention policy is one-way: it can be extended, never shortened or removed.
+# ==============================================================================
+resource "google_storage_bucket" "evidence" {
+  project                     = var.gcp_project_id
+  name                        = "${var.gcp_project_id}-afi-evidence"
+  location                    = var.gcp_region
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  retention_policy {
+    retention_period = var.evidence_retention_days * 86400
+    is_locked        = var.evidence_retention_locked
+  }
+
+  lifecycle_rule {
+    condition {
+      age = var.evidence_retention_days + 1
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  labels = {
+    managed-by  = "terraform"
+    environment = var.environment
+    lab         = "agent-federated-identity"
+    purpose     = "audit-evidence"
+  }
+
+  depends_on = [google_project_service.lab_apis]
+}
+
+resource "google_storage_bucket_iam_member" "runtime_evidence_writer" {
+  bucket = google_storage_bucket.evidence.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${module.cloud_run_lab.service_account_email}"
+}
+
+resource "google_storage_bucket_iam_member" "auditor_evidence_reader" {
+  for_each = toset(var.evidence_auditor_members)
+
+  bucket = google_storage_bucket.evidence.name
+  role   = "roles/storage.objectViewer"
+  member = each.value
 }

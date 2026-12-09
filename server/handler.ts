@@ -5,6 +5,7 @@ import {
   sealNow, unrevoke, updatePolicies, type AfiEnv, type EngineDeps, type PolicyPatch
 } from './engine/afiEngine.ts';
 
+import { commitEvidence } from '../services/evidence/store.ts';
 import { type ExporterHealth, exporterHealth } from '../services/telemetry/sink.ts';
 import { remoteAgentEnabled, runOnboardRemote } from './engine/remoteAgent.ts';
 import { resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
@@ -27,6 +28,8 @@ export interface RuntimeStatus {
   allReal: boolean;
   /** Operational telemetry exporter: configured flag and counts of what was sent and dropped (best effort, never evidence). */
   telemetry: ExporterHealth;
+  /** Where signed evidence is copied: a retention-locked bucket, or an in-memory double. */
+  evidence: { mode: string; retentionDays: number };
 }
 
 export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promise<RuntimeStatus> {
@@ -34,14 +37,21 @@ export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promi
   const serviceNow = (await resolveServiceNowCredentials(env, deps.fetchImpl)) ? 'pdi' : 'clone';
   const revision = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.K_REVISION ?? 'local';
   const kmsReal = [token, approval, ledger].every((m) => m === 'gcp-cloud-kms');
-  return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi', telemetry: exporterHealth(env) };
+  return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi', telemetry: exporterHealth(env), evidence: { mode: deps.evidence?.store.mode ?? 'none', retentionDays: deps.evidence?.store.retentionDays ?? 0 } };
+}
+
+/** After the response is built: persist queued evidence first, then flush telemetry (so a failed evidence write is reported). Never throws. */
+export async function finishRequest(deps: EngineDeps): Promise<void> {
+  const parts = (deps.tp ?? '').split('-');
+  await commitEvidence(deps.evidence, { traceId: parts[1] ?? '0'.repeat(32), spanId: parts[2] }, deps.telemetry);
+  await deps.telemetry?.flush();
 }
 
 /** One request handler shared by the Cloud Run (Hono) origin and the Cloudflare Pages Functions fallback. */
 export async function handleAfiRequest(request: Request, env: AfiRuntimeEnv, makeDeps: DepsFactory): Promise<Response> {
   const deps = makeDeps(env);
   try { return await route(request, env, deps); }
-  finally { await deps.telemetry?.flush(); } // bounded, never throws; Cloud Run throttles CPU after the response
+  finally { await finishRequest(deps); } // bounded, never throws; Cloud Run throttles CPU after the response
 }
 
 async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Promise<Response> {
@@ -66,6 +76,7 @@ async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Pr
   const parsed = await parseHardenedJsonRequest(request, { requireSessionId: true });
   if (!parsed.ok) return parsed.response;
   const tp = parseOrCreateTraceparent(request.headers.get('traceparent')).traceparent;
+  deps.tp = tp;
   const headers = { ...NO_STORE, traceparent: tp };
   const sid = sanitizeSessionId(parsed.sessionId);
   const b = parsed.body;

@@ -1,8 +1,7 @@
 /** Security role (right pane): policy toggles, chain revocation and evidence sealing. */
-import { sealBatch } from '../../services/ledger/ledger.ts';
 import { canonicalJsonStringify, sha256Hex } from '../../services/shared/crypto.ts';
 import { type ActionResult, type AfiSessionState, PERSONAS, type Policies, type RequesterId } from '../../src/contracts/afiContract.ts';
-import { type Ctx, type EngineDeps, emit, mkCtx, recompute, res, rootSpan, tele } from './core.ts';
+import { type Ctx, type EngineDeps, emit, mkCtx, recompute, res, rootSpan, sealAndStore, tele } from './core.ts';
 
 export interface PolicyPatch { identity?: Partial<Policies['identity']>; controls?: Partial<Policies['controls']>; evidence?: Partial<Policies['evidence']> }
 
@@ -52,7 +51,7 @@ export async function sealNow(state: AfiSessionState, tp: string, deps: EngineDe
 async function sealInner(c: Ctx, state: AfiSessionState, deps: EngineDeps): Promise<ActionResult> {
   if (!state.policies.evidence.ledger) return res(c, 409, 'NO_LEDGER', 'Enable the signed ledger before sealing batches.');
   if (!state.policies.evidence.worm) return res(c, 409, 'WORM_OFF', 'Enable write-once storage to seal batches.');
-  const b = await sealBatch(state.evidence, deps.signers.ledger);
+  const b = await sealAndStore(c);
   tele(c, { layer: 'evidence', summary: b ? `Sealed ${b.id} (seq ${b.fromSeq}..${b.toSeq}), locked until ${b.lockedUntil.slice(0, 10)}` : 'Nothing new to seal' });
   return res(c, 200, b ? 'SEALED' : 'NOTHING_TO_SEAL', b ? `Sealed ${b.id}: Merkle root ${b.merkleRoot.slice(0, 16)}…` : 'No new ledger rows since the last batch.');
 }

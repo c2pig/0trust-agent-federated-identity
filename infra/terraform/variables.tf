@@ -101,3 +101,21 @@ variable "agent_api_base_url" {
   default     = "https://zerotrust-lab-agent-p2p-cgiulaam4q-uc.a.run.app"
   description = "Cloud Run run.app origin the agent calls (the exact host registered in Agent Registry), no trailing slash."
 }
+
+variable "evidence_retention_days" {
+  type        = number
+  default     = 90
+  description = "Retention (days) of the evidence bucket. This is the claim the demo makes; 7 years is the production target. A locked policy can be extended but never shortened or removed."
+}
+
+variable "evidence_retention_locked" {
+  type        = bool
+  default     = true
+  description = "Lock the retention policy (WORM). Irreversible: the policy can only be extended, and the bucket cannot be deleted until its objects pass retention."
+}
+
+variable "evidence_auditor_members" {
+  type        = list(string)
+  default     = []
+  description = "IAM members (user:, group:) given read-only access (roles/storage.objectViewer) to the evidence bucket."
+}

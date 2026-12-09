@@ -100,7 +100,7 @@ export const ControlPlane: React.FC<ControlPlaneProps> = ({ state, secName, tab,
           <div className="sds-list">
             <div className="sds-card">
               <Toggle checked={p.evidence.ledger} disabled={busy} onChange={(v) => onPolicy({ evidence: { ledger: v } })} title="Signed, hash-chained ledger + reconciler" code="evidence.ledger" detail="Every component appends a canonical event signed with Cloud KMS. Edits are detected at the first bad sequence." />
-              <Toggle checked={p.evidence.worm} disabled={busy} onChange={(v) => onPolicy({ evidence: { worm: v } })} title="Sealed batches in write-once storage" code="evidence.worm" detail="Daily Merkle-sealed batches in a retention-locked archive (Object Lock; emulated in this release, R2 in the next)." />
+              <Toggle checked={p.evidence.worm} disabled={busy} onChange={(v) => onPolicy({ evidence: { worm: v } })} title="Sealed batches in write-once storage" code="evidence.worm" detail="Merkle-sealed batches and every signed ledger row are copied to a retention-locked Cloud Storage bucket (90-day claim; 7 years is the production target). Without a bucket (tests, fallback) an in-memory double is used." />
               <button type="button" className="btn btn-secondary" disabled={busy} onClick={onSeal}>Run the daily seal now</button>
             </div>
             <div className="sds-card">
