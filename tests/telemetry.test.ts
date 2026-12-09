@@ -162,3 +162,18 @@ describe('ledger write failure (demo fails open)', () => {
     assert.deepEqual(ev.ledger.map((r) => r.seq), [1, 2]);
   });
 });
+
+describe('structured stdout events (feeds the BigQuery sink)', () => {
+  it('writes one parseable JSON line per decision event with no sensitive content', async () => {
+    const lines: string[] = [];
+    const { setStdoutLoggerForTests } = await import('../services/telemetry/sink.ts');
+    setStdoutLoggerForTests((l) => lines.push(l));
+    try { await runAllMissions(caller('tele_stdout')); }
+    finally { setStdoutLoggerForTests(() => undefined); }
+    assert.ok(lines.length > 20);
+    const parsed = lines.map((l) => JSON.parse(l));
+    assert.ok(parsed.every((p) => ['INFO', 'WARNING', 'CRITICAL'].includes(p.severity) && p.afi_event.schema === 'afi.event/v1'));
+    assert.ok(parsed.some((p) => p.afi_event.reason_code === 'SCOPE_ESCALATION' && p.severity === 'CRITICAL'));
+    assert.doesNotMatch(lines.join('\n'), /eyJ[A-Za-z0-9_-]{8,}|@fincore\.example|GB29 NWBK/);
+  });
+});

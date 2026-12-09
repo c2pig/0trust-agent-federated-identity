@@ -43,6 +43,18 @@ const health: ExporterHealth = { configured: false, sent: 0, dropped: 0, errors:
 export const exporterHealth = (env?: SinkEnv): ExporterHealth => ({ ...health, configured: env ? Boolean(env.OTLP_ENDPOINT?.trim()) : health.configured });
 export function resetTelemetryForTests(): void { counters.clear(); Object.assign(health, { configured: false, sent: 0, dropped: 0, errors: 0, lastStatus: undefined, lastError: undefined, lastSuccessAt: undefined }); }
 
+/**
+ * One Cloud Logging line per decision event on Cloud Run stdout. Cloud Logging parses it as jsonPayload, and a log sink mirrors it to
+ * BigQuery for cost per task and long retention (J09 phase 4). Same content as the OTLP log: ids and hashes only.
+ */
+export function structuredLogLine(e: CanonicalEvent): string {
+  const severity = e.severity === 'critical' ? 'CRITICAL' : e.severity === 'warn' ? 'WARNING' : 'INFO';
+  return JSON.stringify({ severity, message: `afi.event ${e.type} ${e.reason_code}`, afi_event: e });
+}
+const onCloudRun = () => Boolean((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.K_SERVICE);
+export let stdoutLogger: (line: string) => void = (line) => { if (onCloudRun()) console.log(line); };
+export function setStdoutLoggerForTests(fn: (line: string) => void): void { stdoutLogger = fn; }
+
 const safe = (v: string): string => redactSensitiveStrings(v).redacted;
 function toAttrs(a: Attrs): OtlpAttribute[] {
   const out: OtlpAttribute[] = [];
@@ -66,7 +78,7 @@ export class TelemetrySink {
   get enabled(): boolean { return Boolean(this.env.OTLP_ENDPOINT?.trim()); }
   newSpanId(): string { return randomHex(8); }
   addSpan(s: SpanRecord): void { this.spans.push(s); }
-  addEvent(e: CanonicalEvent): void { this.events.push(e); }
+  addEvent(e: CanonicalEvent): void { this.events.push(e); stdoutLogger(structuredLogLine(e)); }
   /** Test and flush helper: what is queued. */
   pending(): { spans: SpanRecord[]; events: CanonicalEvent[] } { return { spans: this.spans, events: this.events }; }
 

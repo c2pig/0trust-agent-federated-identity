@@ -75,6 +75,7 @@ flowchart LR
 - `emit()` in `server/engine/core.ts` writes the ledger row first, then projects the same event (pseudonymous ids and hashes only, no tokens, emails or payloads). **Demo choice: a failed ledger write fails open**, with a critical `ledger.append_failed` event and the counter `afi.ledger.appends{result="failed"}`. Revisit fail closed before any production claim.
 - Spans: one root per engine request (`task` for agent scenarios, `approval.decide`, `chain.verify`, `control.*`, `agent_api.*`) with children `broker.exchange`, `gateway.decision`, `tool.call` and `ledger.append`. The root span id is the span id of the `traceparent` returned to the caller.
 - Metrics (cumulative, per instance): `afi.decisions{decision,reason_code,system,severity}`, `afi.ledger.appends{result}`, `afi.otlp.export{signal,result}`.
+- On Cloud Run every decision event is also one structured JSON line on stdout (`afi_event`, severity INFO, WARNING or CRITICAL). Cloud Logging stores it as `jsonPayload`; a log sink in managed-infrastructure mirrors it to BigQuery for cost per task and 13 month history (J09 phase 4). Same content as the OTLP log: ids and hashes only.
 - `/status` reports `telemetry: { configured, sent, dropped, errors, lastStatus, lastError, lastSuccessAt }`. Export is best effort and counted, never blocking beyond `OTLP_FLUSH_TIMEOUT_MS`.
 - Terraform defaults `otlp_endpoint` and `otlp_auth_header_secret_id` to the live Grafana settings so a plain apply keeps export on.
 
