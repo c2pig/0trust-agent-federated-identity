@@ -162,7 +162,8 @@ module "cloud_run_lab" {
     var.agent_runs_remote ? { AGENT_RUNS_REMOTE = "true" } : {},
     var.agent_api_base_url != "" ? { AGENT_API_BASE_URL = var.agent_api_base_url } : {},
     var.otlp_endpoint != "" ? { OTLP_ENDPOINT = var.otlp_endpoint } : {},
-    { EVIDENCE_BUCKET = google_storage_bucket.evidence.name, EVIDENCE_RETENTION_DAYS = tostring(var.evidence_retention_days) }
+    { EVIDENCE_BUCKET = google_storage_bucket.evidence.name, EVIDENCE_RETENTION_DAYS = tostring(var.evidence_retention_days) },
+    var.evidence_session_buckets ? { EVIDENCE_SESSION_BUCKETS = "true", EVIDENCE_SESSION_LOCATION = var.gcp_region } : {}
   )
 
   secret_env_vars = var.otlp_auth_header_secret_id != "" ? { OTLP_AUTH_HEADER = var.otlp_auth_header_secret_id } : {}
@@ -282,4 +283,96 @@ resource "google_storage_bucket_iam_member" "auditor_evidence_reader" {
   bucket = google_storage_bucket.evidence.name
   role   = "roles/storage.objectViewer"
   member = each.value
+}
+
+# ==============================================================================
+# Per-lease evidence buckets (J09 section 9). The runtime SA may create a bucket and write objects into buckets named afi-ev-*; it has
+# no delete right. Only the deployer SA (the daily cleanup workflow) may delete afi-ev-* buckets and their objects. No storage.admin.
+#   - storage.buckets.create cannot be limited to a bucket name by IAM (it is checked at project level), so the create role is its own
+#     unconditioned custom role with that single permission. The code caps creation per day (EVIDENCE_SESSION_DAILY_MAX) and falls back
+#     to the shared bucket past it.
+#   - Everything else is conditioned on the bucket name prefix.
+# ==============================================================================
+locals {
+  session_bucket_condition = {
+    title       = "afi-ev-buckets-only"
+    description = "Only per-lease evidence buckets named afi-ev-*"
+    expression  = "resource.name.startsWith(\"projects/_/buckets/afi-ev-\")"
+  }
+}
+
+resource "google_project_iam_custom_role" "afi_session_bucket_creator" {
+  count       = var.evidence_session_buckets ? 1 : 0
+  project     = var.gcp_project_id
+  role_id     = "afiSessionBucketCreator"
+  title       = "AFI session evidence bucket creator"
+  description = "Create buckets only. Name scoping is done in code; see main.tf."
+  permissions = ["storage.buckets.create"]
+}
+
+resource "google_project_iam_custom_role" "afi_session_evidence_writer" {
+  count       = var.evidence_session_buckets ? 1 : 0
+  project     = var.gcp_project_id
+  role_id     = "afiSessionEvidenceWriter"
+  title       = "AFI session evidence writer"
+  description = "Read bucket metadata, lock the retention policy and create objects in afi-ev-* buckets. No object delete."
+  permissions = ["storage.buckets.get", "storage.buckets.update", "storage.objects.create"]
+}
+
+resource "google_project_iam_custom_role" "afi_session_bucket_cleaner" {
+  count       = var.evidence_session_buckets ? 1 : 0
+  project     = var.gcp_project_id
+  role_id     = "afiSessionBucketCleaner"
+  title       = "AFI session evidence bucket cleaner"
+  description = "List and delete expired afi-ev-* buckets (daily cleanup workflow only)."
+  permissions = ["storage.buckets.get", "storage.buckets.delete", "storage.objects.list", "storage.objects.delete"]
+}
+
+resource "google_project_iam_custom_role" "afi_session_bucket_lister" {
+  count       = var.evidence_session_buckets ? 1 : 0
+  project     = var.gcp_project_id
+  role_id     = "afiSessionBucketLister"
+  title       = "AFI session evidence bucket lister"
+  description = "List buckets in the project (storage.buckets.list is project level and cannot be name scoped)."
+  permissions = ["storage.buckets.list"]
+}
+
+resource "google_project_iam_member" "runtime_session_bucket_creator" {
+  count   = var.evidence_session_buckets ? 1 : 0
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.afi_session_bucket_creator[0].id
+  member  = "serviceAccount:${module.cloud_run_lab.service_account_email}"
+}
+
+resource "google_project_iam_member" "runtime_session_evidence_writer" {
+  count   = var.evidence_session_buckets ? 1 : 0
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.afi_session_evidence_writer[0].id
+  member  = "serviceAccount:${module.cloud_run_lab.service_account_email}"
+
+  condition {
+    title       = local.session_bucket_condition.title
+    description = local.session_bucket_condition.description
+    expression  = local.session_bucket_condition.expression
+  }
+}
+
+resource "google_project_iam_member" "deployer_session_bucket_lister" {
+  count   = var.evidence_session_buckets ? 1 : 0
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.afi_session_bucket_lister[0].id
+  member  = "serviceAccount:${var.deployer_service_account_email}"
+}
+
+resource "google_project_iam_member" "deployer_session_bucket_cleaner" {
+  count   = var.evidence_session_buckets ? 1 : 0
+  project = var.gcp_project_id
+  role    = google_project_iam_custom_role.afi_session_bucket_cleaner[0].id
+  member  = "serviceAccount:${var.deployer_service_account_email}"
+
+  condition {
+    title       = local.session_bucket_condition.title
+    description = local.session_bucket_condition.description
+    expression  = local.session_bucket_condition.expression
+  }
 }
