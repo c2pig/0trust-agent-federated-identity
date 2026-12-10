@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bot, Inbox, Receipt, ScrollText } from 'lucide-react';
 import { StatusBadge } from '@c2pig/lab-shell';
 import { AGENT_SCENARIOS, INSIDER_ACTIONS, PERSONAS, type AfiSessionState, type AgentScenarioId, type ApproverId, type InsiderAction, type Proposal, type RequesterId } from '../../contracts/afiContract.ts';
@@ -41,6 +41,9 @@ const money = (n: number) => n.toLocaleString('en-US');
 
 /** LEFT PANE (Procurement Desk): ordinary work, approver inboxes, insider and auditor. No security controls here. */
 export const DeskPane: React.FC<DeskPaneProps> = (p) => {
+  const resultRef = useRef<HTMLDivElement | null>(null);
+  // Sticky does not hold here (the page scrolls, not the pane), so bring a new result into view instead.
+  useEffect(() => { if (p.last) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [p.last]);
   const [group, setGroup] = useState<Group>('maya');
   const s = p.state;
   const user: RequesterId = group === 'devon' ? 'devon' : 'maya';
@@ -71,7 +74,7 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
           const unsafe = !bad && /ACCEPTED_|SELF_APPROVED|BANK_CHANGED|MATCHED_MISMATCH|wildcard|shared service account/i.test(`${p.last.outcomeCode} ${p.last.message ?? ''}`);
           return (
             // Sticky so the result stays in view when the clicked task is far down the list.
-            <div className={`sds-card ${bad ? 'is-bad' : unsafe ? '' : 'is-good'}`} role="status" style={{ position: 'sticky', top: 0, zIndex: 5, background: 'var(--bg-surface, #fff)', ...(unsafe ? { borderLeft: '3px solid #d97706' } : {}) }}>
+            <div className={`sds-card ${bad ? 'is-bad' : unsafe ? '' : 'is-good'}`} role="status" ref={resultRef} style={{ ...(unsafe ? { borderLeft: '3px solid #d97706' } : {}) }}>
               <div className="sds-row">
                 <StatusBadge tone={unsafe ? 'warn' : tone(p.last.httpStatus)} mono>{bad ? 'Blocked' : unsafe ? 'Allowed, but unsafe' : 'Allowed'} · HTTP {p.last.httpStatus} · {p.last.outcomeCode}</StatusBadge>
                 <span className="sds-muted">{p.last.label}</span>

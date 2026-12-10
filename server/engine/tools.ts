@@ -27,7 +27,7 @@ async function serviceNowOnboardInner(c: Ctx, user: RequesterId, token: string, 
   s.targets.snRecords.unshift({ number: taskRec.number, kind: 'vendor_onboarding_task', short: 'Vendor onboarding: Northwind Supplies', state: 'Open', actingUser: user, via: 'agent', system: taskRec.system },
     { number: reqRec.number, kind: 'request', short: 'Onboard vendor Northwind Supplies', state: 'Open', actingUser: user, via: 'agent', system: reqRec.system });
   tele(c, { layer: 'target', summary: `ServiceNow (${reqRec.system}) created ${reqRec.number} + ${taskRec.number} as ${persona.email} via agent`, httpStatus: 201 });
-  await emit(c, user, { type: 'action.allowed', system: 'servicenow', action: 'request:create', outcome: 'ok', args_digest: await sha256Hex(reqRec.number), task_id: taskId });
+  await emit(c, user, { type: 'action.allowed', system: 'servicenow', action: 'request:create', outcome: reqRec.fallbackReason || taskRec.fallbackReason ? `clone_fallback:${reqRec.fallbackReason ?? taskRec.fallbackReason}` : 'ok', args_digest: await sha256Hex(reqRec.number), task_id: taskId });
   return { ok: true, reqRec, taskRec };
 }
 

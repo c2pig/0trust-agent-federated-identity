@@ -115,3 +115,6 @@ Note: the Terraform default `evidence_retention_locked` is `false` to match the 
 ## Duplicate-request guard
 
 The lab router gives up after 15 s while a cold `/agent/run` can take 20 s or more, so a caller can retry while the first run is still creating records. An identical `/agent/run` or `/approval/decide` request (same session, path and body) that overlaps a running one is refused with `409 REQUEST_IN_PROGRESS` (reason code `REQUEST_IN_PROGRESS`); the guard is per instance and releases when the first run ends.
+## ServiceNow fallback visibility
+
+When credentials are configured but a real PDI call fails (for example HTTP 403), records go to the clone, the ledger outcome is `clone_fallback:<reason>` instead of `ok`, and `/status` reports `serviceNow: "pdi-failing"` with `serviceNowLast: { ok, at, reason }`. `npm run smoke` fails on `pdi-failing`.

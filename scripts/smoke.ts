@@ -61,7 +61,8 @@ async function step(name: string, fn: () => Promise<string>) {
 await step('status', async () => {
   const res = await caller(`${runId}_status`)('GET', '/status');
   if (res.status !== 200) throw new Error(`HTTP ${res.status} (check LAB_ROUTER_SECRET or CF Access headers)`);
-  const s = (await res.json()) as { revision: string; signers: Record<string, string>; agentIdentity: string; serviceNow: string };
+  const s = (await res.json()) as { revision: string; signers: Record<string, string>; agentIdentity: string; serviceNow: string; serviceNowLast?: { ok: boolean; reason?: string } | null };
+  if (s.serviceNow === 'pdi-failing') throw new Error(`ServiceNow is configured but the last PDI call failed (${s.serviceNowLast?.reason ?? 'unknown'}): records are going to the clone`);
   if (expectKms && Object.values(s.signers).some((m) => m !== 'gcp-cloud-kms')) throw new Error(`signers not on Cloud KMS: ${JSON.stringify(s.signers)}`);
   return `rev ${s.revision} · signers ${[...new Set(Object.values(s.signers))].join('/')} · identity ${s.agentIdentity} · ServiceNow ${s.serviceNow}`;
 });
