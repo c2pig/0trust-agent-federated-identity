@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { MemoryKvAdapter } from '@c2pig/lab-runtime';
 import { onRequest as pagesOnRequest } from '../functions/api/agent-federated-identity/[[route]].ts';
 import { createCloudRunApp } from '../server/app.ts';
-import { ALL_POLICIES_ON, checkJwks, runAllMissions, runExportFlow, type Caller, type R } from './missionFlow.ts';
+import { ALL_POLICIES_ON, checkJwks, checkOnboardRetry, runAllMissions, runExportFlow, type Caller, type R } from './missionFlow.ts';
 
 const P = '/api/agent-federated-identity';
 const ENV = { ENVIRONMENT: 'development', LAB_SLUG: 'agent-federated-identity', KMS_SANDBOX_FALLBACK: 'true', AGENT_IDENTITY_SANDBOX_FALLBACK: 'true', SERVICENOW_CLONE_ONLY: 'true' };
@@ -24,6 +24,9 @@ function pagesCaller(sid: string): Caller {
 }
 
 describe('Workbench 5 missions M1-M4 (offline doubles)', () => {
+  it('a retried onboarding does not create a second vendor or PO', async () => {
+    await checkOnboardRetry(cloudRunCaller('retry_cr'));
+  });
   it('cloud run origin: all four missions', async () => {
     const state = await runAllMissions(cloudRunCaller('e2e_cr'));
     assert.equal(state.missionAudit.m1.passed, true);

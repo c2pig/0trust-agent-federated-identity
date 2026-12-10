@@ -9,7 +9,7 @@
  * Secrets are read from the environment only and never printed.
  */
 import { API_PREFIX } from '../src/contracts/afiContract.ts';
-import { checkJwks, runAllMissions, runExportFlow, type Caller } from '../tests/missionFlow.ts';
+import { checkJwks, checkOnboardRetry, runAllMissions, runExportFlow, type Caller } from '../tests/missionFlow.ts';
 
 const args = process.argv.slice(2);
 const base = args.find((a) => !a.startsWith('--'))?.replace(/\/+$/, '');
@@ -71,6 +71,10 @@ await step('missions M1-M4', async () => {
   const passed = (['m1', 'm2', 'm3'] as const).filter((m) => st.missionAudit[m].passed);
   if (passed.length !== 3) throw new Error(`passed only ${passed.join(',')}`);
   return 'm1 m2 m3 passed; m4 tamper, archive, gap, revoke asserted';
+});
+await step('onboarding retry guard', async () => {
+  await checkOnboardRetry(caller(`${runId}_retry`));
+  return 'retry returned the first vendor and PO; policy change started a fresh run';
 });
 await step('auditor export', async () => `controls evidenced ${(await runExportFlow(caller(`${runId}_x`))).state.evidence.exportPack!.controlsEvidenced[0]}`);
 
