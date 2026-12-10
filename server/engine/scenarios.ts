@@ -37,7 +37,7 @@ async function scenarioInner(c: Ctx, scenario: AgentScenarioId, user: RequesterI
 
   switch (scenario) {
     case 'onboard_po': {
-      const guardKey = JSON.stringify(pol);
+      const guardKey = JSON.stringify([pol, s.revokedSids]);
       const prev = s.lastOnboard;
       if (prev && prev.user === user && prev.key === guardKey && Date.now() - prev.at < 120_000 && s.targets.pos.some((x) => x.id === prev.po)) {
         note(c, user, 'Onboard Northwind and raise PO 18,000', `Already done a moment ago: vendor ${prev.vendor} and ${prev.po}. No duplicate was created.`);
