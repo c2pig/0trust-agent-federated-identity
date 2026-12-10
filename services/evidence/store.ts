@@ -11,11 +11,15 @@ import { getGcpAccessToken, type GcpAuthEnv } from '@c2pig/lab-runtime';
 import type { LedgerEvent, SealedBatch } from '../../src/contracts/afiContract.ts';
 import { rid } from '../shared/crypto.ts';
 import { count, type TelemetrySink } from '../telemetry/sink.ts';
+import { withSessionBucket } from './sessionBucket.ts';
 
 export const EVIDENCE_SCHEMA = 'afi.evidence/v1';
 export const DEFAULT_RETENTION_DAYS = 90;
 
-export interface EvidenceEnv extends GcpAuthEnv { EVIDENCE_BUCKET?: string; EVIDENCE_RETENTION_DAYS?: string }
+export interface EvidenceEnv extends GcpAuthEnv {
+  EVIDENCE_BUCKET?: string; EVIDENCE_RETENTION_DAYS?: string;
+  GCP_PROJECT_ID?: string; EVIDENCE_SESSION_BUCKETS?: string; EVIDENCE_SESSION_LOCATION?: string; EVIDENCE_SESSION_DAILY_MAX?: string;
+}
 export type EvidenceMode = 'gcs-retention-lock' | 'memory-sandbox';
 export interface EvidenceStore {
   mode: EvidenceMode;
@@ -72,11 +76,11 @@ export class GcsEvidenceStore implements EvidenceStore {
 }
 
 let warned = false;
-export function createEvidenceStore(env: EvidenceEnv, fetchImpl?: typeof fetch): EvidenceStore {
+export function createEvidenceStore(env: EvidenceEnv, fetchImpl?: typeof fetch, leaseId?: string): EvidenceStore {
   const days = Number(env.EVIDENCE_RETENTION_DAYS);
   const retentionDays = Number.isFinite(days) && days > 0 ? Math.floor(days) : DEFAULT_RETENTION_DAYS;
   const bucket = env.EVIDENCE_BUCKET?.trim();
-  if (bucket) return new GcsEvidenceStore(env, bucket, retentionDays, fetchImpl);
+  if (bucket) return withSessionBucket(env, new GcsEvidenceStore(env, bucket, retentionDays, fetchImpl), leaseId, fetchImpl);
   const onCloudRun = Boolean((globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.K_SERVICE);
   if (onCloudRun && !warned) { warned = true; console.warn('[agent-federated-identity] EVIDENCE_BUCKET is not set on Cloud Run: evidence is NOT durable'); }
   return new MemoryEvidenceStore(retentionDays);

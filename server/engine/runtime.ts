@@ -28,4 +28,4 @@ export function createRuntime(env: AfiEnv): Runtime {
     agentInvoke: real?.invoke
   };
 }
-export const toDeps = (rt: Runtime, env: AfiEnv, fetchImpl?: typeof fetch): EngineDeps => ({ env, signers: rt.signers, sandboxIdentity: rt.sandboxIdentity, verifier: rt.verifier, agentCredentialSource: rt.agentCredentialSource, agentInvoke: rt.agentInvoke, fetchImpl, telemetry: new TelemetrySink(env, fetchImpl), evidence: { store: createEvidenceStore(env, fetchImpl), items: [] } });
+export const toDeps = (rt: Runtime, env: AfiEnv, fetchImpl?: typeof fetch, leaseId?: string): EngineDeps => ({ env, signers: rt.signers, sandboxIdentity: rt.sandboxIdentity, verifier: rt.verifier, agentCredentialSource: rt.agentCredentialSource, agentInvoke: rt.agentInvoke, fetchImpl, telemetry: new TelemetrySink(env, fetchImpl), evidence: { store: createEvidenceStore(env, fetchImpl, leaseId), items: [] } });
