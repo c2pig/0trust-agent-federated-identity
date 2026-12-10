@@ -8,7 +8,7 @@ import {
 import { commitEvidence } from '../services/evidence/store.ts';
 import { type ExporterHealth, exporterHealth } from '../services/telemetry/sink.ts';
 import { remoteAgentEnabled, runOnboardRemote } from './engine/remoteAgent.ts';
-import { resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
+import { getServiceNowLastCall, resolveServiceNowCredentials, type SnLastCall } from '../services/targets/servicenow.ts';
 
 export type AfiRuntimeEnv = BaseCloudRunEnv & AfiEnv;
 export type DepsFactory = (env: AfiRuntimeEnv) => EngineDeps;
@@ -24,7 +24,10 @@ export interface RuntimeStatus {
   revision: string;
   signers: { token: string; approval: string; ledger: string };
   agentIdentity: string;
-  serviceNow: 'pdi' | 'clone';
+  /** `pdi-failing` = credentials are configured but the last real PDI call failed, so the lab is writing to the clone. */
+  serviceNow: 'pdi' | 'clone' | 'pdi-failing';
+  /** Result of the most recent real PDI call on this instance (null until one has been made). */
+  serviceNowLast: SnLastCall | null;
   allReal: boolean;
   /** Operational telemetry exporter: configured flag and counts of what was sent and dropped (best effort, never evidence). */
   telemetry: ExporterHealth;
@@ -34,10 +37,12 @@ export interface RuntimeStatus {
 
 export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promise<RuntimeStatus> {
   const [token, approval, ledger] = await Promise.all([deps.signers.token.getMode(), deps.signers.approval.getMode(), deps.signers.ledger.getMode()]);
-  const serviceNow = (await resolveServiceNowCredentials(env, deps.fetchImpl)) ? 'pdi' : 'clone';
+  const configured = !!(await resolveServiceNowCredentials(env, deps.fetchImpl));
+  const serviceNowLast = getServiceNowLastCall();
+  const serviceNow = !configured ? 'clone' : serviceNowLast && !serviceNowLast.ok ? 'pdi-failing' : 'pdi';
   const revision = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.K_REVISION ?? 'local';
   const kmsReal = [token, approval, ledger].every((m) => m === 'gcp-cloud-kms');
-  return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi', telemetry: exporterHealth(env), evidence: { mode: deps.evidence?.store.mode ?? 'none', retentionDays: deps.evidence?.store.retentionDays ?? 0 } };
+  return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, serviceNowLast, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi', telemetry: exporterHealth(env), evidence: { mode: deps.evidence?.store.mode ?? 'none', retentionDays: deps.evidence?.store.retentionDays ?? 0 } };
 }
 
 /** After the response is built: persist queued evidence first, then flush telemetry (so a failed evidence write is reported). Never throws. */
