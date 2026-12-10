@@ -88,6 +88,7 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
                 </div>
               )}
             </div>
+            {p.busy && <div className="sds-muted" role="status">Working. The first request can take up to 20 seconds while the agent wakes up. Please do not click again.</div>}
             {(['onboard_po', 'invoice_match', 'invoice_mismatch', 'supplier_email', 'payment_run', 'self_approve', 'replay_static_key', 'cross_audience', 'escalate_scope'] as AgentScenarioId[]).map((id) => (
               <Scenario key={id} id={id} user={user} busy={p.busy} onRun={p.onRun} />
             ))}

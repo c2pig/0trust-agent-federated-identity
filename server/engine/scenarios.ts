@@ -37,6 +37,12 @@ async function scenarioInner(c: Ctx, scenario: AgentScenarioId, user: RequesterI
 
   switch (scenario) {
     case 'onboard_po': {
+      const guardKey = JSON.stringify(pol);
+      const prev = s.lastOnboard;
+      if (prev && prev.user === user && prev.key === guardKey && Date.now() - prev.at < 120_000 && s.targets.pos.some((x) => x.id === prev.po)) {
+        note(c, user, 'Onboard Northwind and raise PO 18,000', `Already done a moment ago: vendor ${prev.vendor} and ${prev.po}. No duplicate was created.`);
+        return res(c, 200, 'OK', `Already done: vendor ${prev.vendor} and ${prev.po} exist, so no duplicate was created. Reset the session to start over.`, { po: prev.po, vendor: prev.vendor });
+      }
       const sn = await brokerExchange(c, { user, audience: 'servicenow', scopes: ['request:create', 'task:update'], taskId, purpose: 'onboard vendor Northwind and raise PO', maxAmount: 18000, credential: cred });
       if (!sn.ok) return fail(sn, prompt(scenario));
       const snr = await serviceNowOnboard(c, user, sn.token, taskId);
@@ -58,6 +64,7 @@ async function scenarioInner(c: Ctx, scenario: AgentScenarioId, user: RequesterI
         if (user === 'maya') s.missionAudit.m1.onboardOk200 = s.missionAudit.m1.onboardOk200 || (pol.identity.agentIdentity && pol.identity.perTargetExchange);
       }
       s.lastPoId = po.id;
+      s.lastOnboard = { user, key: guardKey, at: Date.now(), po: po.id, vendor: vendor.id };
       return res(c, 200, 'OK', `Vendor ${vendor.id} and ${po.id} created with 5-minute delegated tokens. ${needsApproval ? 'PO is waiting for Sam (approval gate).' : ''}`, { po: po.id, vendor: vendor.id, legacy: sn.legacy });
     }
 

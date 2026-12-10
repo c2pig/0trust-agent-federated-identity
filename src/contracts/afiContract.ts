@@ -245,6 +245,8 @@ export interface AfiSessionState {
   events: TelemetryEvent[];
   missionAudit: MissionAudit;
   lastPoId?: string;
+  /** Retry guard: a repeat onboarding by the same user under the same policies within two minutes returns the first result. */
+  lastOnboard?: { user: RequesterId; key: string; at: number; po: string; vendor: string };
   updatedAt: string;
 }
 

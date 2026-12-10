@@ -50,7 +50,14 @@ export const AfiPage: React.FC = () => {
   const call = useCallback(async (path: string, body: Record<string, unknown>) => {
     const t0 = performance.now();
     const res = await fetch(`${API_PREFIX}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Session-Id': sessionId }, body: JSON.stringify({ session_id: sessionId, ...body }) });
-    const data = (await res.json().catch(() => null)) as ApiResult | null;
+    let data = (await res.json().catch(() => null)) as ApiResult | null;
+    if (!data && (res.status === 502 || res.status === 504)) {
+      // The agent engine can take longer than the gateway allows; the work usually finishes, so reload the state instead of showing a bare error.
+      await new Promise((r) => setTimeout(r, 4000));
+      const sr = await fetch(`${API_PREFIX}/state?session=${encodeURIComponent(sessionId)}`, { headers: { 'X-Session-Id': sessionId }, cache: 'no-store' }).catch(() => null);
+      const st = sr && sr.ok ? ((await sr.json().catch(() => null)) as AfiSessionState | null) : null;
+      data = { httpStatus: 202, outcomeCode: 'STILL_WORKING', message: 'The agent was waking up and took longer than the gateway allows. The latest records are shown below. Do not run the task again unless nothing appears.', ...(st ? { state: st } : {}) } as unknown as ApiResult;
+    }
     span('POST', `${API_PREFIX}${path}`, res.status, Math.max(1, Math.round(performance.now() - t0)), res.headers.get('traceparent') || EMPTY_TRACE, { path, outcome: data?.outcomeCode });
     if (data?.state) setState(data.state);
     return { status: res.status, data };
