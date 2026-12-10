@@ -59,6 +59,22 @@ export async function handleAfiRequest(request: Request, env: AfiRuntimeEnv, mak
   finally { await finishRequest(deps); } // bounded, never throws; Cloud Run throttles CPU after the response
 }
 
+/**
+ * Identical mutating requests (same session, path and body) that overlap are refused instead of run twice. The router gives up
+ * after 15 s while a cold run can take 20 s+, so the caller sees a timeout, retries, and the first run is still creating records.
+ */
+const inflight = new Set<string>();
+export async function guardInflight(key: string, run: () => Promise<Response>): Promise<Response> {
+  if (inflight.has(key)) return Response.json({ httpStatus: 409, outcomeCode: 'REQUEST_IN_PROGRESS', message: 'The same request is still running. Wait a moment, then reload the state instead of retrying.' }, { status: 409, headers: NO_STORE });
+  inflight.add(key);
+  try {
+    return await run();
+  } finally {
+    inflight.delete(key);
+  }
+}
+export const inflightCount = () => inflight.size;
+
 async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '').replace(API_PREFIX, '') || '/';
@@ -110,7 +126,7 @@ async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Pr
     }
     case '/evidence/seal': return reply(await sealNow(state, tp, deps));
     // ── Procurement Desk (left pane): users, approvers, insider, auditor ──
-    case '/agent/run': {
+    case '/agent/run': return guardInflight(`${sid}|${path}|${JSON.stringify(b)}`, async () => {
       const scenario = String(b.scenario || '') as AgentScenarioId;
       if (!SCENARIO_IDS.has(scenario) || !USERS.has(user)) return bad('INVALID_SCENARIO');
       if (scenario === 'onboard_po' && remoteAgentEnabled(state, deps)) {
@@ -118,14 +134,14 @@ async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Pr
         return Response.json(out, { status: out.httpStatus, headers });
       }
       return reply(await runScenario(state, scenario, user as RequesterId, tp, deps));
-    }
-    case '/approval/decide': {
+    });
+    case '/approval/decide': return guardInflight(`${sid}|${path}|${JSON.stringify(b)}`, async () => {
       const approver = String(b.approver || '');
       const decision = b.decision === 'reject' ? 'reject' : 'approve';
       const basis = b.basis === 'agent_summary' ? 'agent_summary' : 'canonical';
       if (!APPROVERS.has(approver) || typeof b.proposalId !== 'string') return bad('INVALID_APPROVAL');
       return reply(await decideApproval(state, { proposalId: b.proposalId, approver: approver as ApproverId, decision, basis }, tp, deps));
-    }
+    });
     case '/approval/replay': {
       const mode = b.mode === 'edited' ? 'edited' : 'reuse';
       if (typeof b.proposalId !== 'string') return bad('INVALID_APPROVAL');

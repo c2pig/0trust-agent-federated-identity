@@ -67,7 +67,8 @@ export const REASON_CODES: Record<string, ReasonInfo> = {
   LEDGER_APPEND_FAILED: { decision: 'info', severity: 'critical', explain: 'A ledger write failed; the demo continued (fail open) and this needs attention.' },
   AGENT_UNAVAILABLE: { decision: 'info', severity: 'warn', explain: 'The Agent Runtime agent could not be reached.' },
   AGENT_RUN_FAILED: { decision: 'info', severity: 'warn', explain: 'The Agent Runtime agent run failed.' },
-  INVALID_USER: { decision: 'deny', severity: 'info', explain: 'Unknown user.' }
+  INVALID_USER: { decision: 'deny', severity: 'info', explain: 'Unknown user.' },
+  REQUEST_IN_PROGRESS: { decision: 'deny', severity: 'info', explain: 'An identical request is still running, so it was not started twice.' }
 };
 
 export const UNCLASSIFIED: ReasonInfo = { decision: 'info', severity: 'warn', explain: 'This outcome code is not in the taxonomy.' };
