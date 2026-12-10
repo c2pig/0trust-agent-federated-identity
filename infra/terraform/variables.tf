@@ -110,8 +110,8 @@ variable "evidence_retention_days" {
 
 variable "evidence_retention_locked" {
   type        = bool
-  default     = true
-  description = "Lock the retention policy (WORM). Irreversible: the policy can only be extended, and the bucket cannot be deleted until its objects pass retention."
+  default     = false
+  description = "Lock the retention policy (WORM). Irreversible: the policy can only be extended, and the bucket cannot be deleted until its objects pass retention. Default false: the shared bucket is live and unlocked at 90 days; per-session buckets are the locked ones (J09 section 9). Set true only on purpose."
 }
 
 variable "evidence_auditor_members" {
