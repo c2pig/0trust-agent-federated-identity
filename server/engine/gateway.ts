@@ -38,7 +38,10 @@ async function gatewayInner(c: Ctx, token: string, target: Audience, needScope: 
 }
 
 export async function agentCredential(c: Ctx): Promise<string> {
-  // Real mode: the deployed agent mints a fresh token (the Broker caps token age at 5 minutes). Failure returns '' and the Broker denies.
+  // The shared service account never presents an agent credential, so don't wait for the agent to mint one (a cold
+  // Agent Runtime can take longer than the request limit).
+  if (!c.state.policies.identity.agentIdentity) return '';
+  // Real mode: the deployed agent mints a token (the Broker caps token age at 5 minutes). Failure returns '' and the Broker denies.
   if (c.deps.agentCredentialSource) return c.deps.agentCredentialSource().catch(() => '');
   return c.deps.sandboxIdentity.issueCredential();
 }
