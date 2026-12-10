@@ -33,4 +33,4 @@ jobs:
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           GCP_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: node scripts/cleanup-session-buckets.mjs
+        run: node scripts/cleanup-session-buckets.ts

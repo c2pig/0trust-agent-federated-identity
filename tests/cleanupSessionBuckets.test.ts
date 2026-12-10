@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cleanup } from '../scripts/cleanup-session-buckets.mjs';
+import { cleanup } from '../scripts/cleanup-session-buckets.ts';
 
 const NOW = Date.parse('2026-12-12T00:00:00Z');
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
