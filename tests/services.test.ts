@@ -5,7 +5,7 @@ import { agentSpiffeId } from '../server/engine/agentRuntime.ts';
 import { GoogleAgentIdentityVerifier, SandboxAgentIdentity, registerAgentSpiffeIds } from '../services/identity/agentIdentity.ts';
 import { KmsSigner } from '../services/kms/signer.ts';
 import { appendLedger, emptyEvidence, sealBatch, verifyBatches, verifyLedger } from '../services/ledger/ledger.ts';
-import { createServiceNowRecord, resetServiceNowCache, resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
+import { createServiceNowRecord, getServiceNowLastCall, resetServiceNowCache, resetServiceNowLastCall, resolveServiceNowCredentials } from '../services/targets/servicenow.ts';
 
 const sandbox = () => new KmsSigner({ KMS_SANDBOX_FALLBACK: 'true' }, undefined, 'test');
 const row = (action: string) => ({ type: 't', user: 'u_1', agent: 'a', system: 's', action, outcome: 'ok', args_digest: 'd', policy: 'p', trace_id: 't' });
@@ -114,6 +114,22 @@ describe('servicenow adapter', () => {
     const up = (async () => Response.json({ result: { number: 'REQ0010001' } }, { status: 201 })) as typeof fetch;
     const r2 = await createServiceNowRecord({ SERVICENOW_INSTANCE_URL: 'https://pdi.example', SERVICENOW_CREDENTIALS: '{"user":"integ","password":"x"}' }, 'sc_request', {}, up);
     assert.deepEqual(r2, { number: 'REQ0010001', system: 'servicenow-pdi' });
+  });
+  it('reports why it fell back and remembers the last real call', async () => {
+    resetServiceNowLastCall();
+    const env = { SERVICENOW_INSTANCE_URL: 'https://pdi.example', SERVICENOW_CREDENTIALS: '{"user":"integ","password":"x"}' };
+    const denied = (async () => new Response('no', { status: 403 })) as typeof fetch;
+    const r = await createServiceNowRecord(env, 'sc_request', {}, denied);
+    assert.equal(r.system, 'servicenow-clone');
+    assert.equal(r.fallbackReason, 'PDI_HTTP_403');
+    assert.equal(getServiceNowLastCall()?.ok, false);
+    assert.equal(getServiceNowLastCall()?.reason, 'PDI_HTTP_403');
+    const up = (async () => Response.json({ result: { number: 'REQ0010002' } }, { status: 201 })) as typeof fetch;
+    await createServiceNowRecord(env, 'sc_request', {}, up);
+    assert.equal(getServiceNowLastCall()?.ok, true);
+    resetServiceNowLastCall();
+    assert.equal((await createServiceNowRecord({}, 'task', {})).fallbackReason, undefined, 'clone by configuration is not a fallback');
+    assert.equal(getServiceNowLastCall(), null);
   });
 });
 

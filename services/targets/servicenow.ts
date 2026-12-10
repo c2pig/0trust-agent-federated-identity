@@ -9,7 +9,17 @@ export interface ServiceNowEnv extends GcpAuthEnv {
   SERVICENOW_CLONE_ONLY?: string;
   GCP_PROJECT_ID?: string;
 }
-export interface SnCreateResult { number: string; system: 'servicenow-pdi' | 'servicenow-clone' }
+export interface SnCreateResult {
+  number: string;
+  system: 'servicenow-pdi' | 'servicenow-clone';
+  /** Set only when a real PDI call was attempted and failed, so the record is a clone stand-in (for example PDI_HTTP_403). */
+  fallbackReason?: string;
+}
+/** Outcome of the most recent real PDI call on this instance, surfaced by /status so a silent clone fallback is visible. */
+export interface SnLastCall { ok: boolean; at: string; reason?: string }
+let lastCall: SnLastCall | null = null;
+export const getServiceNowLastCall = (): SnLastCall | null => lastCall;
+export const resetServiceNowLastCall = () => { lastCall = null; };
 interface SnCredentials { user: string; password: string }
 
 /**
@@ -78,10 +88,13 @@ export async function createServiceNowRecord(
     if (!res.ok) throw new Error(`PDI_HTTP_${res.status}`);
     const body = (await res.json()) as { result?: { number?: string } };
     if (!body.result?.number) throw new Error('PDI_NO_NUMBER');
+    lastCall = { ok: true, at: new Date().toISOString() };
     return { number: body.result.number, system: 'servicenow-pdi' };
   } catch (err) {
     // PDI asleep or unreachable: fall back to the clone and log a warning (J04 §7).
-    console.warn('[servicenow] PDI unavailable, using clone:', err instanceof Error ? err.message : 'unknown');
-    return clone();
+    const reason = err instanceof Error ? err.message : 'unknown';
+    console.warn('[servicenow] PDI unavailable, using clone:', reason);
+    lastCall = { ok: false, at: new Date().toISOString(), reason };
+    return { ...clone(), fallbackReason: reason };
   }
 }
