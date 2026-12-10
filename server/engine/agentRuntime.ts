@@ -10,6 +10,8 @@ export function agentSpiffeId(issuer: string, engineResource: string): string {
   return `spiffe://${trustDomain}/resources/aiplatform/${engineResource}`;
 }
 
+const CREDENTIAL_REUSE_MS = 4 * 60_000;
+
 export interface RealAgent { verifier: GoogleAgentIdentityVerifier; credentialSource: () => Promise<string>; invoke: (classMethod: string, input: Record<string, unknown>) => Promise<unknown>; spiffeId: string }
 
 export function createRealAgent(env: AfiEnv, fetchImpl: typeof fetch = fetch): RealAgent | null {
@@ -31,9 +33,14 @@ export function createRealAgent(env: AfiEnv, fetchImpl: typeof fetch = fetch): R
     if (!res.ok) throw new Error(`AGENT_QUERY_${res.status}`);
     return ((await res.json()) as { output?: unknown }).output;
   };
+  // Reuse a minted credential for 4 minutes (the Broker accepts it for 5), so most requests skip the Agent Runtime round trip.
+  let cached: { at: number; token: string } | null = null;
   const credentialSource = async (): Promise<string> => {
+    if (cached && Date.now() - cached.at < CREDENTIAL_REUSE_MS) return cached.token;
+    const at = Date.now();
     const out = await invoke('mint_credential', { audience });
     if (typeof out !== 'string') throw new Error('AGENT_BAD_OUTPUT');
+    cached = { at, token: out };
     return out;
   };
   return { verifier: new GoogleAgentIdentityVerifier({ audience, issuer, fetchImpl }), credentialSource, invoke, spiffeId };

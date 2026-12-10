@@ -28,6 +28,9 @@ if (process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET) {
 // The router treats a service-token call without a CI run id as an incident (J09 phase 1b). GitHub sets GITHUB_RUN_ID in Actions.
 if (process.env.GITHUB_RUN_ID) authHeaders['X-CI-Run-Id'] = process.env.GITHUB_RUN_ID;
 
+// The router treats a service-token call without a CI run id as an incident. GitHub sets GITHUB_RUN_ID in Actions.
+if (process.env.GITHUB_RUN_ID) authHeaders['X-CI-Run-Id'] = process.env.GITHUB_RUN_ID;
+
 const runId = `smoke_${Date.now().toString(36)}`;
 const caller = (sid: string): Caller => async (method, path, body) => {
   const res = await fetch(`${base}${API_PREFIX}${path}`, {
