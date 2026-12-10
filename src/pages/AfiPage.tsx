@@ -51,7 +51,7 @@ export const AfiPage: React.FC = () => {
     const t0 = performance.now();
     const res = await fetch(`${API_PREFIX}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Session-Id': sessionId }, body: JSON.stringify({ session_id: sessionId, ...body }) });
     let data = (await res.json().catch(() => null)) as ApiResult | null;
-    if (!data && (res.status === 502 || res.status === 504)) {
+    if (!data?.state && !data?.outcomeCode && [502, 503, 504].includes(res.status)) {
       // The agent engine can take longer than the gateway allows; the work usually finishes, so reload the state instead of showing a bare error.
       await new Promise((r) => setTimeout(r, 4000));
       const sr = await fetch(`${API_PREFIX}/state?session=${encodeURIComponent(sessionId)}`, { headers: { 'X-Session-Id': sessionId }, cache: 'no-store' }).catch(() => null);
