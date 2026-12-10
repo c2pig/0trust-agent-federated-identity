@@ -137,3 +137,22 @@ export async function checkJwks(call: Caller): Promise<{ kty: string; crv: strin
   assert.equal(body.keys[0].alg, 'ES256');
   return body.keys[0];
 }
+
+/** Retry guard: a repeat onboarding under the same policies returns the first vendor and PO; a policy change starts a fresh run. */
+export async function checkOnboardRetry(call: Caller) {
+  const post = async (path: string, body: Record<string, unknown>) => {
+    const res = await call('POST', path, body);
+    assert.equal(res.status, 200, `${path} expected 200, got ${res.status}`);
+    return (await res.json()) as R;
+  };
+  await post('/policy', { policies: { identity: { agentIdentity: true, perTargetExchange: true } } });
+  const first = await post('/agent/run', { scenario: 'onboard_po', user: 'maya' });
+  assert.equal(first.state.targets.pos.length, 1);
+  const retry = await post('/agent/run', { scenario: 'onboard_po', user: 'maya' });
+  assert.equal(retry.state.targets.pos.length, 1, 'retry must not create a second PO');
+  assert.equal(retry.state.targets.vendors.length, 1, 'retry must not create a second vendor');
+  assert.match(retry.message, /Already done/);
+  await post('/policy', { policies: { controls: { sod: true } } });
+  const fresh = await post('/agent/run', { scenario: 'onboard_po', user: 'maya' });
+  assert.equal(fresh.state.targets.pos.length, 2, 'a policy change starts a fresh run');
+}
