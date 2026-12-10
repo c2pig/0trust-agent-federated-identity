@@ -65,15 +65,21 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
         </div>
       </header>
       <div className="sds-pane-body">
-        {p.last && (
-          <div className={`sds-card ${p.last.httpStatus >= 400 ? 'is-bad' : 'is-good'}`} role="status">
-            <div className="sds-row">
-              <StatusBadge tone={tone(p.last.httpStatus)} mono>HTTP {p.last.httpStatus} · {p.last.outcomeCode}</StatusBadge>
-              <span className="sds-muted">{p.last.label}</span>
+        {p.last && (() => {
+          const bad = p.last.httpStatus >= 400;
+          // A 200 that only succeeded because a control is off is allowed but unsafe: amber, never a plain green success.
+          const unsafe = !bad && /ACCEPTED_|SELF_APPROVED|BANK_CHANGED|MATCHED_MISMATCH|wildcard|shared service account/i.test(`${p.last.outcomeCode} ${p.last.message ?? ''}`);
+          return (
+            // Sticky so the result stays in view when the clicked task is far down the list.
+            <div className={`sds-card ${bad ? 'is-bad' : unsafe ? '' : 'is-good'}`} role="status" style={{ position: 'sticky', top: 0, zIndex: 5, background: 'var(--bg-surface, #fff)', ...(unsafe ? { borderLeft: '3px solid #d97706' } : {}) }}>
+              <div className="sds-row">
+                <StatusBadge tone={unsafe ? 'warn' : tone(p.last.httpStatus)} mono>{bad ? 'Blocked' : unsafe ? 'Allowed, but unsafe' : 'Allowed'} · HTTP {p.last.httpStatus} · {p.last.outcomeCode}</StatusBadge>
+                <span className="sds-muted">{p.last.label}</span>
+              </div>
+              {p.last.message && <div className="sds-muted">{p.last.message}</div>}
             </div>
-            {p.last.message && <div className="sds-muted">{p.last.message}</div>}
-          </div>
-        )}
+          );
+        })()}
 
         {(group === 'maya' || group === 'devon') && (
           <div className="sds-list">
