@@ -27,6 +27,17 @@ describe('Workbench 5 missions M1-M4 (offline doubles)', () => {
   it('a retried onboarding does not create a second vendor or PO', async () => {
     await checkOnboardRetry(cloudRunCaller('retry_cr'));
   });
+  it('an identical request that overlaps a running one is refused with 409 REQUEST_IN_PROGRESS', async () => {
+    const call = cloudRunCaller('overlap_cr');
+    const body = { scenario: 'onboard_po', user: 'maya' };
+    const [a, b] = await Promise.all([call('POST', '/agent/run', body), call('POST', '/agent/run', body)]);
+    const codes = [a.status, b.status].sort();
+    assert.deepEqual(codes.map((c) => c === 409), [false, true], `statuses ${codes}`);
+    const refused = await (a.status === 409 ? a : b).json();
+    assert.equal(refused.outcomeCode, 'REQUEST_IN_PROGRESS');
+    const after = await call('POST', '/agent/run', body);
+    assert.notEqual(after.status, 409, 'the guard releases when the first run finishes');
+  });
   it('cloud run origin: all four missions', async () => {
     const state = await runAllMissions(cloudRunCaller('e2e_cr'));
     assert.equal(state.missionAudit.m1.passed, true);
