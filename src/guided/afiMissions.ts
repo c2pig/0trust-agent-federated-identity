@@ -4,11 +4,13 @@ import {
   type AgentScenarioId,
   type ApproverId,
   type InsiderAction,
+  type Policies,
   type Proposal,
   type RequesterId
 } from '../contracts/afiContract.ts';
-import type { PolicyPatch } from '../components/afi/ControlPlane.tsx';
 import type { GuidedMissionBase, GuidedStepBase } from './shell/guidedTypes.ts';
+
+export interface PolicyPatch { identity?: Partial<Policies['identity']>; controls?: Partial<Policies['controls']>; evidence?: Partial<Policies['evidence']> }
 
 export type DeskGroup = 'maya' | 'devon' | 'approvers' | 'insider' | 'auditor';
 export type ControlTabId = 'identity' | 'federation' | 'controls' | 'evidence';

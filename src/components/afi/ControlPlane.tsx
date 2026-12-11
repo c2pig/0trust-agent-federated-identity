@@ -2,10 +2,11 @@ import React from 'react';
 import { Shield } from 'lucide-react';
 import { StatusBadge } from '@c2pig/lab-shell';
 import { AGENT, type AfiSessionState, type Policies, type RequesterId } from '../../contracts/afiContract.ts';
+import type { PolicyPatch } from '../../guided/afiMissions.ts';
 import type { ForensicItem } from './ForensicDrawer.tsx';
 
 export type ControlTab = 'identity' | 'federation' | 'controls' | 'evidence';
-export interface PolicyPatch { identity?: Partial<Policies['identity']>; controls?: Partial<Policies['controls']>; evidence?: Partial<Policies['evidence']> }
+export type { PolicyPatch };
 export interface ControlPlaneProps {
   state: AfiSessionState; secName: string | null; tab: ControlTab; onTab: (t: ControlTab) => void; busy: boolean;
   onPolicy: (patch: PolicyPatch) => void; onRevoke: (u: RequesterId) => void; onUnrevoke: (u: RequesterId) => void; onSeal: () => void; onInspect: (i: ForensicItem) => void;
