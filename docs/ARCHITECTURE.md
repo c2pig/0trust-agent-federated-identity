@@ -120,3 +120,9 @@ The lab router gives up after 15 s while a cold `/agent/run` can take 20 s or mo
 ## ServiceNow fallback visibility
 
 When credentials are configured but a real PDI call fails (for example HTTP 403), records go to the clone, the ledger outcome is `clone_fallback:<reason>` instead of `ok`, and `/status` reports `serviceNow: "pdi-failing"` with `serviceNowLast: { ok, at, reason }`. `npm run smoke` fails on `pdi-failing`.
+
+## ServiceNow PDI keep-alive
+A free PDI hibernates when idle and the first call after that cold-starts (tens of seconds), which can trip the router timeout. Cloud Scheduler job `afi-pdi-keepalive` (`infra/terraform/keepalive.tf`, hourly at :07 UTC, no retries) POSTs `/internal/pdi-keepalive` with a Google OIDC token from `sa-afi-pdi-keepalive` (audience `afi-pdi-keepalive`, no IAM roles). The route (`server/keepalive.ts`) verifies that token itself, makes one read-only `GET sc_request?sysparm_limit=1` with the integration user from Secret Manager (never admin), and logs one JSON line `{event:"pdi_keepalive", ok, status, latencyMs, coldStart}`. It returns 200 when the PDI answered with JSON and 502 otherwise. Credentials and bodies are never logged.
+- Cloud Logging: `jsonPayload.event="pdi_keepalive"`.
+- Grafana (dashboard "Zero Trust Live Observability", PDI panels): the route runs through the standard OTLP request log, so latency and status appear in Loki with path `/internal/pdi-keepalive`.
+- Off switch: `pdi_keepalive_enabled = false` and apply.
