@@ -14,6 +14,14 @@ interface AgentRun { ok: boolean; status: number; code?: string; message?: strin
 
 export async function runOnboardRemote(kv: StateStore | undefined, sid: string, user: RequesterId, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const before = await loadSessionState(kv, sid, deps);
+  // Same retry guard as the in-process path: a repeat of the same onboarding (for example after a 504 the caller never saw finish)
+  // must not create a second vendor and PO. A policy or revocation change starts a fresh run.
+  const guardKey = JSON.stringify([before.policies, before.revokedSids]);
+  const prev = before.lastOnboard;
+  if (prev && prev.user === user && prev.key === guardKey && Date.now() - prev.at < 120_000 && before.targets.pos.some((x) => x.id === prev.po)) {
+    const c0 = mkCtx(before, deps, tp);
+    return res(c0, 200, 'OK', `Already done: vendor ${prev.vendor} and ${prev.po} exist, so no duplicate was created. Reset the session to start over.`, { po: prev.po, vendor: prev.vendor, remote: true });
+  }
   tele(mkCtx(before, deps, tp), { layer: 'agent', summary: 'Procure agent on Agent Runtime started the onboarding (it calls the Broker and the MCP tools itself)' });
   await saveSessionState(kv, before);
 
@@ -35,6 +43,8 @@ export async function runOnboardRemote(kv: StateStore | undefined, sid: string, 
     if (user === 'maya') state.missionAudit.m1.onboardOk200 = true;
     if (user === 'devon' && state.revokedSids.includes(PERSONAS.maya.sid)) state.missionAudit.m4.devonStill200 = true;
     if (po) state.lastPoId = po.id;
+    const vendor = [...state.targets.vendors].reverse().find((v) => v.createdBy === user) ?? state.targets.vendors.at(-1);
+    if (po && vendor) state.lastOnboard = { user, key: guardKey, at: Date.now(), po: po.id, vendor: vendor.id };
     const reply = `Done by the agent on Agent Runtime: ${po?.id ?? 'PO'} (${po?.status ?? 'created'}).`;
     state.chat = [...state.chat, { at, user, role: 'user' as const, text: 'Onboard Northwind and raise PO 18,000' }, { at, user, role: 'agent' as const, text: reply }].slice(-40);
     out = res(c, 200, 'OK', `${reply} The agent exchanged its own identity for 5-minute delegated tokens and called the MCP tools. ${po?.status === 'PENDING_APPROVAL' ? 'PO is waiting for Sam (approval gate).' : ''}`, { po: po?.id, legacy: false, remote: true });

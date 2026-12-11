@@ -126,3 +126,7 @@ A free PDI hibernates when idle and the first call after that cold-starts (tens 
 - Cloud Logging: `jsonPayload.event="pdi_keepalive"`.
 - Grafana (dashboard "Zero Trust Live Observability", PDI panels): the route runs through the standard OTLP request log, so latency and status appear in Loki with path `/internal/pdi-keepalive`.
 - Off switch: `pdi_keepalive_enabled = false` and apply.
+
+## Retry guard on the Agent Runtime path
+
+The onboarding retry guard (same user, same policies and revocations, within 120 s, PO still exists) now also covers the run delegated to the agent on Agent Runtime. Before, only the in-process path had it, so a live retry after a 504 created a second vendor and PO. The guard answers `200 OK` with "Already done" and does not call the agent.
