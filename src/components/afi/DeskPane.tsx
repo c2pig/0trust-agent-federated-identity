@@ -24,12 +24,12 @@ export interface DeskPaneProps {
 }
 type SdsState = AfiSessionState;
 
-const Scenario: React.FC<{ id: AgentScenarioId; user: RequesterId; busy: boolean; onRun: DeskPaneProps['onRun'] }> = ({ id, user, busy, onRun }) => {
+const Scenario: React.FC<{ n?: number; id: AgentScenarioId; user: RequesterId; busy: boolean; onRun: DeskPaneProps['onRun'] }> = ({ n, id, user, busy, onRun }) => {
   const s = AGENT_SCENARIOS.find((x) => x.id === id)!;
   return (
     <div className={`sds-card ${s.kind === 'bad' ? 'is-bad' : 'is-good'}`}>
       <div className="sds-row">
-        <span className="sds-title">{s.label}</span>
+        <span className="sds-title">{n ? <span className="sds-muted sds-mono" aria-label={`Step ${n}`}>{n}. </span> : null}{s.label}</span>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onRun(id, user)}>Ask the agent</button>
       </div>
       <div className="sds-muted sds-mono">“{s.prompt}”</div>
@@ -98,8 +98,8 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
               )}
             </div>
             {p.busy && <div className="sds-muted" role="status">Working. The first request can take up to 20 seconds while the agent wakes up. Please do not click again.</div>}
-            {(['onboard_po', 'invoice_match', 'invoice_mismatch', 'supplier_email', 'payment_run', 'self_approve', 'replay_static_key', 'cross_audience', 'escalate_scope'] as AgentScenarioId[]).map((id) => (
-              <Scenario key={id} id={id} user={user} busy={p.busy} onRun={p.onRun} />
+            {(['onboard_po', 'invoice_match', 'invoice_mismatch', 'supplier_email', 'payment_run', 'self_approve', 'replay_static_key', 'cross_audience', 'escalate_scope'] as AgentScenarioId[]).map((id, i) => (
+              <Scenario key={id} n={i + 1} id={id} user={user} busy={p.busy} onRun={p.onRun} />
             ))}
             <div className="sds-card">
               <div className="sds-title"><Inbox size={14} /> Supplier inbox</div>
