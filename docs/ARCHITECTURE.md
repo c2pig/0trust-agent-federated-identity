@@ -130,3 +130,7 @@ A free PDI hibernates when idle and the first call after that cold-starts (tens 
 ## Retry guard on the Agent Runtime path
 
 The onboarding retry guard (same user, same policies and revocations, within 120 s, PO still exists) now also covers the run delegated to the agent on Agent Runtime. Before, only the in-process path had it, so a live retry after a 504 created a second vendor and PO. The guard answers `200 OK` with "Already done" and does not call the agent.
+
+## Lab modes (UI only)
+
+The page has a **Guided | Free-style** switch (remembered in the browser, Guided by default). Guided shows one mission at a time with a "do this next" button that calls the same `/api/agent-federated-identity/*` routes as Free-style, and resets the session before each mission. Free-style keeps the split console with compact mission cards whose earned steps stay ticked. Approvals are explicit steps: the agent proposes, a named human decides, and the replay and reuse attacks are refused. A page-level `driver.js` orientation opens once per browser and replays from the Lab Tour button; it has no step inside the Agent Control Plane. No API, policy or trust boundary changed.

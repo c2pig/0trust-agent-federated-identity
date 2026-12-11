@@ -15,7 +15,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString();
 const short = (s: string) => (s.length > 44 ? `…${s.slice(-40)}` : s);
 
 const Toggle: React.FC<{ checked: boolean; disabled: boolean; onChange: (v: boolean) => void; title: string; code: string; detail: string }> = ({ checked, disabled, onChange, title, code, detail }) => (
-  <label className="sds-policy-row">
+  <label className="sds-policy-row" data-focus={`policy:${code.split('.')[1]}`}>
     <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     <span><span className="sds-title">{title}</span> <span className="sds-mono">{code}</span><div className="sds-muted">{detail}</div></span>
   </label>
@@ -77,7 +77,7 @@ export const ControlPlane: React.FC<ControlPlaneProps> = ({ state, secName, tab,
               <div className="sds-title">Revoke a delegation chain</div>
               <div className="sds-muted">Kills every descendant token of one user's session. Other users are unaffected.</div>
               {(['maya', 'devon'] as RequesterId[]).map((u) => (
-                <div key={u} className="sds-row">
+                <div key={u} className="sds-row" data-focus={`revoke:${u}`}>
                   <span>{u}</span>
                   {state.revokedSids.includes(`sess_${u}`)
                     ? <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onUnrevoke(u)}>Restore {u}</button>
@@ -101,7 +101,7 @@ export const ControlPlane: React.FC<ControlPlaneProps> = ({ state, secName, tab,
             <div className="sds-card">
               <Toggle checked={p.evidence.ledger} disabled={busy} onChange={(v) => onPolicy({ evidence: { ledger: v } })} title="Signed, hash-chained ledger + reconciler" code="evidence.ledger" detail="Every component appends a canonical event signed with Cloud KMS. Edits are detected at the first bad sequence." />
               <Toggle checked={p.evidence.worm} disabled={busy} onChange={(v) => onPolicy({ evidence: { worm: v } })} title="Sealed batches in write-once storage" code="evidence.worm" detail="Merkle-sealed batches and every signed ledger row are copied to a retention-locked Cloud Storage bucket (90-day claim; 7 years is the production target). Without a bucket (tests, fallback) an in-memory double is used." />
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={onSeal}>Run the daily seal now</button>
+              <button type="button" className="btn btn-secondary" data-focus="op:seal" disabled={busy} onClick={onSeal}>Run the daily seal now</button>
             </div>
             <div className="sds-card">
               <div className="sds-title">Ledger ({ev.ledger.length} rows) · batches ({ev.batches.length})</div>
