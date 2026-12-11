@@ -24,12 +24,12 @@ export interface DeskPaneProps {
 }
 type SdsState = AfiSessionState;
 
-const Scenario: React.FC<{ n: number; id: AgentScenarioId; user: RequesterId; busy: boolean; onRun: DeskPaneProps['onRun'] }> = ({ n, id, user, busy, onRun }) => {
+const Scenario: React.FC<{ n?: number; id: AgentScenarioId; user: RequesterId; busy: boolean; onRun: DeskPaneProps['onRun'] }> = ({ n, id, user, busy, onRun }) => {
   const s = AGENT_SCENARIOS.find((x) => x.id === id)!;
   return (
     <div className={`sds-card ${s.kind === 'bad' ? 'is-bad' : 'is-good'}`}>
       <div className="sds-row">
-        <span className="sds-title"><span className="sds-muted sds-mono" aria-label={`Step ${n}`}>{n}. </span>{s.label}</span>
+        <span className="sds-title">{n ? <span className="sds-muted sds-mono" aria-label={`Step ${n}`}>{n}. </span> : null}{s.label}</span>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onRun(id, user)}>Ask the agent</button>
       </div>
       <div className="sds-muted sds-mono">“{s.prompt}”</div>
