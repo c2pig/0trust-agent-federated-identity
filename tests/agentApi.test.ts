@@ -101,6 +101,15 @@ describe('agent runs the onboarding remotely (release 2.5, PR B)', () => {
     assert.equal(out.state.targets.pos.at(-1)?.status, 'PENDING_APPROVAL');
     assert.equal(out.state.proposals.length, 1);
     assert.equal(out.state.missionAudit.m1.onboardOk200, true);
+
+    // A retry of the same onboarding (for example after a 504 the caller never saw finish) must not run the agent again.
+    const retry = await post('/agent/run', { scenario: 'onboard_po', user: 'maya' });
+    const retryOut = (await retry.json()) as { message: string; state: { targets: { pos: unknown[]; vendors: unknown[] } } };
+    assert.equal(retry.status, 200);
+    assert.equal(agentCalls, 1, 'the agent is not called a second time');
+    assert.equal(retryOut.state.targets.pos.length, 1);
+    assert.equal(retryOut.state.targets.vendors.length, 1);
+    assert.match(retryOut.message, /Already done/);
   });
 });
 
