@@ -3,6 +3,7 @@ import { API_PREFIX } from '../src/contracts/afiContract.ts';
 import { handleAfiRequest, type AfiRuntimeEnv } from './handler.ts';
 import { handleAgentApi } from './agentApi.ts';
 import { createRuntime, toDeps } from './engine/runtime.ts';
+import { handleKeepalive, KEEPALIVE_PATH } from './keepalive.ts';
 import { parseLeaseId } from '../services/evidence/sessionBucket.ts';
 
 export { verifyRouterSecret };
@@ -49,6 +50,9 @@ export function createCloudRunApp(options?: { env?: CloudRunEnv; kv?: StateStore
       app.all(`${API_PREFIX}/*`, handler);
       // Agent-only API: outside /api/* on purpose (the agent holds no router secret). Off unless AGENT_API_ENABLED=true.
       app.all('/agent-api/*', wrap(({ request, env }) => handleAgentApi(request, env, (e) => toDeps(rt, e, options?.fetchImpl))));
+      // Hourly PDI keep-alive from Cloud Scheduler (own OIDC auth; off unless KEEPALIVE_SCHEDULER_SA is set).
+      // wrap() gives it the same per-request OTLP log as /api/*, so Grafana (Loki) sees status and latency_ms.
+      app.post(KEEPALIVE_PATH, wrap(({ request, env }) => handleKeepalive(request, { ...env, KEEPALIVE_SCHEDULER_SA: process.env.KEEPALIVE_SCHEDULER_SA }, options?.fetchImpl)));
     }
   });
 }

@@ -158,6 +158,7 @@ module "cloud_run_lab" {
       AGENT_IDENTITY_AUDIENCE = var.agent_identity_audience
       AGENT_ENGINE_RESOURCE   = var.agent_engine_resource
     } : {},
+    var.pdi_keepalive_enabled ? { KEEPALIVE_SCHEDULER_SA = google_service_account.pdi_keepalive[0].email } : {},
     var.agent_api_enabled ? { AGENT_API_ENABLED = "true" } : {},
     var.agent_runs_remote ? { AGENT_RUNS_REMOTE = "true" } : {},
     var.agent_api_base_url != "" ? { AGENT_API_BASE_URL = var.agent_api_base_url } : {},

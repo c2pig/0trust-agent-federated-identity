@@ -125,3 +125,15 @@ variable "evidence_session_buckets" {
   default     = true
   description = "Per-lease evidence buckets (J09 section 9): each granted lab lease gets bucket afi-ev-<lease id> with a 1 day LOCKED retention, written alongside the shared bucket (which stays the fallback). Set false to write to the shared bucket only."
 }
+
+variable "pdi_keepalive_enabled" {
+  type        = bool
+  default     = true
+  description = "Hourly Cloud Scheduler call that keeps the ServiceNow PDI awake and logs its latency (POST /internal/pdi-keepalive). false removes the job."
+}
+
+variable "pdi_keepalive_schedule" {
+  type        = string
+  default     = "7 * * * *"
+  description = "Cron (UTC) for the PDI keep-alive. Hourly, offset from :00 to avoid the busiest minute."
+}
