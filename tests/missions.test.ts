@@ -73,4 +73,29 @@ describe('Workbench 5 missions M1-M4 (offline doubles)', () => {
     assert.equal(r.httpStatus, 200);
     assert.equal(r.state.missionAudit.m1.onboardOk200, true);
   });
+
+  it('GET /state leaves KV empty for uninitialized sessions and pages fallback enforces X-Lab-Router-Secret in production', async () => {
+    const kv = new MemoryKvAdapter({ labSlug: 'agent-federated-identity' });
+    const app = createCloudRunApp({ env: ENV, kv });
+    const stateRes = await app.request(`http://localhost:6188${P}/state?session=uninit_cr`);
+    assert.equal(stateRes.status, 200);
+    assert.equal(await kv.get('lab:agent-federated-identity:uninit_cr'), null);
+
+    const secret = 'afi-test-router-secret-0123456789';
+    const prodMissing = await pagesOnRequest({
+      request: new Request(`https://lab.0trust.dev${P}/state?session=uninit_cf`),
+      env: { ENVIRONMENT: 'production', LAB_SLUG: 'agent-federated-identity', LAB_ROUTER_SECRET: secret, STATE_KV: kv }
+    });
+    assert.equal(prodMissing.status, 403);
+    assert.deepEqual(await prodMissing.json(), { error: 'FORBIDDEN_DIRECT_ORIGIN' });
+
+    const prodValid = await pagesOnRequest({
+      request: new Request(`https://lab.0trust.dev${P}/state?session=uninit_cf`, {
+        headers: { 'x-lab-router-secret': secret }
+      }),
+      env: { ENVIRONMENT: 'production', LAB_SLUG: 'agent-federated-identity', LAB_ROUTER_SECRET: secret, STATE_KV: kv }
+    });
+    assert.equal(prodValid.status, 200);
+    assert.equal(await kv.get('lab:agent-federated-identity:uninit_cf'), null);
+  });
 });
