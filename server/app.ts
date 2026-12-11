@@ -15,6 +15,7 @@ export const runtimeExtras = (): Partial<CloudRunEnv> => ({
   GCP_KMS_APPROVAL_KEY_VERSION: process.env.GCP_KMS_APPROVAL_KEY_VERSION,
   GCP_KMS_LEDGER_KEY_VERSION: process.env.GCP_KMS_LEDGER_KEY_VERSION,
   KMS_SANDBOX_FALLBACK: process.env.KMS_SANDBOX_FALLBACK,
+  KMS_FAIL_CLOSED: process.env.KMS_FAIL_CLOSED,
   AGENT_IDENTITY_SANDBOX_FALLBACK: process.env.AGENT_IDENTITY_SANDBOX_FALLBACK,
   AGENT_IDENTITY_ISSUER: process.env.AGENT_IDENTITY_ISSUER,
   AGENT_IDENTITY_AUDIENCE: process.env.AGENT_IDENTITY_AUDIENCE,
@@ -37,8 +38,8 @@ export function createCloudRunApp(options?: { env?: CloudRunEnv; kv?: StateStore
   const rtEnv = options?.env ?? (runtimeExtras() as CloudRunEnv);
   const rt = createRuntime(rtEnv);
   if (!options?.env && process.env.GCP_KMS_TOKEN_KEY_VERSION) {
-    void rt.signers.token.getMode().then((m) => console.log(`[agent-federated-identity] token signer mode: ${m}`));
-    void rt.signers.ledger.getMode().then((m) => console.log(`[agent-federated-identity] ledger signer mode: ${m}`));
+    void rt.signers.token.getMode().then((m) => console.log(`[agent-federated-identity] token signer mode: ${m}`)).catch((err) => console.error('[agent-federated-identity] token signer init failed:', err));
+    void rt.signers.ledger.getMode().then((m) => console.log(`[agent-federated-identity] ledger signer mode: ${m}`)).catch((err) => console.error('[agent-federated-identity] ledger signer init failed:', err));
   }
   return createBaseLabApp<CloudRunEnv>({
     labSlug: 'agent-federated-identity',

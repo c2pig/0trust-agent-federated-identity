@@ -84,7 +84,6 @@ async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Pr
   if (method === 'GET' && path === '/state') {
     const sid = sanitizeSessionId(request.headers.get('x-session-id') || url.searchParams.get('session'));
     const state = await loadSessionState(kv, sid, deps);
-    await saveSessionState(kv, state);
     return Response.json(state, { headers: NO_STORE });
   }
   // Public key endpoint for delegated tokens (ServiceNow, the Oracle clone and the gateway fetch this).

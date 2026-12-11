@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { AGENT } from '../src/contracts/afiContract.ts';
 import { agentSpiffeId } from '../server/engine/agentRuntime.ts';
@@ -157,5 +158,39 @@ describe('servicenow credentials from Secret Manager', () => {
     resetServiceNowCache();
     const boom = (async () => { throw new Error('should not fetch'); }) as unknown as typeof fetch;
     assert.equal(await resolveServiceNowCredentials({ ...env, SERVICENOW_CLONE_ONLY: 'true' }, boom), null);
+  });
+});
+
+describe('KmsSigner fail-closed init', () => {
+  it('rejects on initial KMS 500 when KMS_FAIL_CLOSED is true and succeeds on retry when KMS returns 200', async () => {
+    const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const realFetch = globalThis.fetch;
+    let kmsCalls = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes('metadata.google.internal')) {
+        return Response.json({ access_token: 'test-token', expires_in: 3600 });
+      }
+      if (url.endsWith('/publicKey')) {
+        kmsCalls += 1;
+        if (kmsCalls === 1) {
+          return new Response('kms unavailable', { status: 500 });
+        }
+        return Response.json({ pem: publicKey.export({ type: 'spki', format: 'pem' }) });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const signer = new KmsSigner(
+        { KMS_SANDBOX_FALLBACK: 'false', KMS_FAIL_CLOSED: 'true' },
+        'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1',
+        'token'
+      );
+      await assert.rejects(() => signer.getMode(), /KMS_INIT_FAILED:token:GCP_KMS_HTTP_500/);
+      assert.equal(await signer.getMode(), 'gcp-cloud-kms');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });

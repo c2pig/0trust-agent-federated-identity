@@ -151,6 +151,7 @@ module "cloud_run_lab" {
       GCP_KMS_APPROVAL_KEY_VERSION    = local.key_version_ids["approval"]
       GCP_KMS_LEDGER_KEY_VERSION      = local.key_version_ids["ledger"]
       KMS_SANDBOX_FALLBACK            = "false"
+      KMS_FAIL_CLOSED                 = "true"
       AGENT_IDENTITY_SANDBOX_FALLBACK = local.agent_real ? "false" : "true"
     },
     local.agent_real ? {
