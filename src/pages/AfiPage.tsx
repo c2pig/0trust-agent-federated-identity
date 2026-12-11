@@ -6,9 +6,13 @@ import {
   type AfiSessionState, type AgentScenarioId, type ApproverId, type InsiderAction, type Proposal, type RequesterId
 } from '../contracts/afiContract.ts';
 import { ControlPlane, type ControlTab, type PolicyPatch } from '../components/afi/ControlPlane.tsx';
-import { DeskPane, type LastResult } from '../components/afi/DeskPane.tsx';
+import { DeskPane, type Group, type LastResult } from '../components/afi/DeskPane.tsx';
 import { ForensicDrawer, type ForensicItem } from '../components/afi/ForensicDrawer.tsx';
-import { MissionBar } from '../components/afi/MissionBar.tsx';
+import { GuidedMode } from '../guided/shell/GuidedMode.tsx';
+import { GuidedLocatedBanner, GuidedMissionCards, GuidedModeSwitch } from '../guided/shell/GuidedChrome.tsx';
+import { useGuidedFlow } from '../guided/shell/useGuidedFlow.ts';
+import { AFI_MISSIONS, type AfiStep } from '../guided/afiMissions.ts';
+import { startAfiTour } from '../guided/afiTour.ts';
 
 type ViewMode = 'split' | 'desk' | 'control-plane';
 type MobileSeat = 'desk' | 'sec';
@@ -34,6 +38,7 @@ export const AfiPage: React.FC = () => {
   const [mobileSeat, setMobileSeat] = useState<MobileSeat>('desk');
   const [tab, setTab] = useState<ControlTab>('identity');
   const [last, setLast] = useState<LastResult | null>(null);
+  const [group, setGroup] = useState<Group>('maya');
   const [inspected, setInspected] = useState<ForensicItem | null>(null);
   const [spans, setSpans] = useState<ObservabilitySpan[]>([]);
   const [busy, setBusy] = useState(false);
@@ -74,10 +79,69 @@ export const AfiPage: React.FC = () => {
     if (data) setLast({ label, httpStatus: data.httpStatus ?? status, outcomeCode: data.outcomeCode ?? (status < 400 ? 'OK' : 'ERROR'), message: data.message });
   });
   const sec = (path: string, body: Record<string, unknown>) => guarded(async () => { await call(path, body); });
-  const onReset = () => guarded(async () => {
-    const { data } = await call('/reset', {});
-    if (data && (data as unknown as AfiSessionState).policies) { setState(data as unknown as AfiSessionState); setLast(null); setInspected(null); }
+  const resetSession = async (): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const { status, data } = await call('/reset', {});
+      if (data && (data as unknown as AfiSessionState).policies) { setState(data as unknown as AfiSessionState); setLast(null); setInspected(null); }
+      return status < 400;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onReset = () => void resetSession();
+
+  const guided = useGuidedFlow<AfiStep>({
+    storagePrefix: 'agent-federated-identity',
+    missions: AFI_MISSIONS,
+    state,
+    reset: resetSession,
+    navigate: (step) => {
+      setViewMode('split');
+      if (step.locate.pane === 'desk') { setGroup(step.locate.group); setMobileSeat('desk'); }
+      else { setTab(step.locate.tab); setMobileSeat('sec'); }
+      setLast(null);
+    },
+    openTour: startAfiTour
   });
+
+  const runGuidedStep = async (step: AfiStep) => {
+    const run = step.run;
+    setBusy(true);
+    try {
+      let path = '';
+      let body: Record<string, unknown> = {};
+      switch (run.type) {
+        case 'policy': await call('/policy', { policies: run.patch }); break;
+        case 'scenario': path = '/agent/run'; body = { scenario: run.scenario, user: run.user }; break;
+        case 'decide': {
+          const p = state.proposals.find((x) => x.kind === run.kind && x.status === 'PENDING');
+          if (p) { path = '/approval/decide'; body = { proposalId: p.id, approver: run.as === 'required' ? p.requiredApprover : p.requester, decision: run.decision, basis: run.basis }; }
+          break;
+        }
+        case 'replay': {
+          const p = state.proposals.find((x) => x.kind === run.kind && x.status !== 'PENDING' && x.status !== 'REJECTED');
+          if (p) { path = '/approval/replay'; body = { proposalId: p.id, mode: run.mode }; }
+          break;
+        }
+        case 'insider': path = '/insider'; body = { action: run.action }; break;
+        case 'audit': path = '/audit'; body = { action: run.action }; break;
+        case 'revoke': path = '/revoke'; body = { user: run.user }; break;
+        case 'seal': path = '/evidence/seal'; body = {}; break;
+      }
+      if (!path) {
+        guided.record(step, { code: step.resultCode || 'APPLIED', tone: 'ok', text: step.resultNote || '' });
+        return;
+      }
+      const { status, data } = await call(path, body);
+      if (!data) return;
+      const httpStatus = data.httpStatus ?? status;
+      const text = data.message || (httpStatus < 400 ? step.resultNote || '' : '');
+      guided.record(step, { code: `${httpStatus} ${data.outcomeCode ?? ''}`.trim(), tone: httpStatus >= 400 ? 'block' : 'ok', text });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const pending = state.proposals.filter((x) => x.status === 'PENDING').length;
   const seats: RoleSeatItem<MobileSeat>[] = [
@@ -92,18 +156,43 @@ export const AfiPage: React.FC = () => {
       <header className="sds-topbar">
         <div className="sds-topbar-left">
           <Shield size={20} style={{ color: 'var(--accent-primary)' }} />
-          <span style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--weight-bold)' }}>0trust.dev · Agent Federated Identity (Procure-to-Pay)</span>
+          <span style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--weight-bold)' }}>Finance · Auditable procurement agents</span>
         </div>
         <div className="sds-topbar-right">
+          <GuidedModeSwitch mode={guided.mode} onChange={guided.setMode} onTour={() => startAfiTour(guided.mode)} />
+          {guided.mode === 'free' && (<>
           <div className="sds-segmented sds-desktop-toggle" role="group" aria-label="Workspace layout mode">
             {([['split', Columns2, 'Split View'], ['desk', Monitor, 'Procurement Desk Only'], ['control-plane', Shield, 'Control Plane Only']] as const).map(([id, Icon, label]) => (
               <button key={id} type="button" className={`sds-segmented-btn ${viewMode === id ? 'is-active' : ''}`} onClick={() => setViewMode(id)}><Icon size={14} /><span>{label}</span></button>
             ))}
           </div>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={onReset}><RotateCcw size={14} /><span>Reset Session</span></button>
+          </>)}
         </div>
       </header>
-      <MissionBar audit={state.missionAudit} />
+      {guided.mode === 'guided' ? (
+        <GuidedMode
+          finish={{
+            title: 'You kept an agent under control',
+            text: 'The agent has its own identity, cannot approve or pay on its own, needs a human decision bound to the exact request, leaves tamper-evident evidence and can be cut off per user.'
+          }}
+          missions={AFI_MISSIONS}
+          missionIndex={guided.missionIndex}
+          completed={guided.completed}
+          busy={busy}
+          lastResult={guided.lastResult}
+          stepResults={guided.stepResults}
+          onRunStep={runGuidedStep}
+          onLocate={guided.locate}
+          onNextMission={guided.nextMission}
+          onRestartMission={guided.restartMission}
+          onOpenFreeStyle={() => guided.setMode('free')}
+          onReplay={guided.replay}
+        />
+      ) : (
+      <>
+      <GuidedMissionCards missions={AFI_MISSIONS} earned={guided.earned} />
+      {guided.located && <GuidedLocatedBanner from={guided.located.from} onBack={() => guided.setMode('guided')} />}
       <div className="sds-mobile-switcher">
         <RoleSwitcherBar seats={seats} activeSeatId={mobileSeat} onSelectSeat={setMobileSeat} currentUserName={verifiedUser.name} ariaLabel="Switch between the Procurement Desk and the Agent Control Plane" />
       </div>
@@ -112,7 +201,7 @@ export const AfiPage: React.FC = () => {
           {showDesk && (
             <div className={mobileSeat === 'desk' ? '' : 'hidden-mobile'}>
               <DeskPane
-                state={state} busy={busy} last={last}
+                state={state} busy={busy} last={last} group={group} onGroup={setGroup}
                 onRun={(scenario: AgentScenarioId, user: RequesterId) => op(`${user} → ${scenario}`, '/agent/run', { scenario, user })}
                 onDecide={(p: Proposal, approver: ApproverId, decision, basis) => op(`${approver} ${decision} ${p.kind} (${basis})`, '/approval/decide', { proposalId: p.id, approver, decision, basis })}
                 onReplay={(p: Proposal, mode) => op(`agent replays approval (${mode})`, '/approval/replay', { proposalId: p.id, mode })}
@@ -133,6 +222,8 @@ export const AfiPage: React.FC = () => {
           )}
         </div>
       </main>
+      </>
+      )}
       <ForensicDrawer item={inspected} onClose={() => setInspected(null)} />
       <XRayTelemetryDrawer spans={spans} onClear={() => setSpans([])} />
     </div>

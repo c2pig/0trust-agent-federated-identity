@@ -4,7 +4,7 @@ Global sync targets in `c2pig/0trust.dev`: `docs/ARCHITECTURE.md`, `docs/diagram
 Follow `0trust.dev/AGENTS.md` for scoped diagram sync and PR/merge rules.
 
 ## Guardrails
-- Strict role separation: the right pane (Agent Control Plane) has no attack buttons and no `driver.js` tours. Every signal comes from the Procurement Desk on the left.
+- Strict role separation: the right pane (Agent Control Plane) has no attack buttons and no `driver.js` tour anchored inside it. Every signal comes from the Procurement Desk on the left. The page-level Guided mode, mission cards and Lab Tour (header button, steps on the mode switch, path, task card and left pane only) are allowed.
 - The agent never holds `payment:execute` or `po:approve`. Approve and execute need a human approval token (args-hash bound, single use, KMS signed). Never widen `AGENT.scopeCeiling` without a design note.
 - Real Cloud KMS (three ES256 keys) runs only on Cloud Run (keyless SA IAM). CI, tests and the Pages fallback use ephemeral P-256 doubles (`KMS_SANDBOX_FALLBACK=true`); Agent Identity uses `AGENT_IDENTITY_SANDBOX_FALLBACK`. A production fallback must log a warning.
 - ServiceNow PDI credentials come only from Secret Manager (`SERVICENOW_CREDENTIALS`, a dedicated integration user). Never commit, log or paste an admin password. Without credentials the clone is used.

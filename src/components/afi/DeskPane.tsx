@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Bot, Inbox, Receipt, ScrollText } from 'lucide-react';
 import { StatusBadge } from '@c2pig/lab-shell';
 import { AGENT_SCENARIOS, INSIDER_ACTIONS, PERSONAS, type AfiSessionState, type AgentScenarioId, type ApproverId, type InsiderAction, type Proposal, type RequesterId } from '../../contracts/afiContract.ts';
 
 export interface LastResult { label: string; httpStatus: number; outcomeCode: string; message?: string }
-type Group = 'maya' | 'devon' | 'approvers' | 'insider' | 'auditor';
+export type Group = 'maya' | 'devon' | 'approvers' | 'insider' | 'auditor';
 const GROUPS: Array<{ id: Group; label: string }> = [
   { id: 'maya', label: 'Maya · Requester' },
   { id: 'devon', label: 'Devon · Buyer' },
@@ -21,13 +21,15 @@ export interface DeskPaneProps {
   onReplay: (p: Proposal, mode: 'edited' | 'reuse') => void;
   onInsider: (a: InsiderAction) => void;
   onAudit: (a: 'verify' | 'sample' | 'export' | 'reconcile') => void;
+  group: Group;
+  onGroup: (g: Group) => void;
 }
 type SdsState = AfiSessionState;
 
 const Scenario: React.FC<{ n?: number; id: AgentScenarioId; user: RequesterId; busy: boolean; onRun: DeskPaneProps['onRun'] }> = ({ n, id, user, busy, onRun }) => {
   const s = AGENT_SCENARIOS.find((x) => x.id === id)!;
   return (
-    <div className={`sds-card ${s.kind === 'bad' ? 'is-bad' : 'is-good'}`}>
+    <div className={`sds-card ${s.kind === 'bad' ? 'is-bad' : 'is-good'}`} data-focus={`scenario:${id}`}>
       <div className="sds-row">
         <span className="sds-title">{n ? <span className="sds-muted sds-mono" aria-label={`Step ${n}`}>{n}. </span> : null}{s.label}</span>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onRun(id, user)}>Ask the agent</button>
@@ -44,7 +46,7 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
   const resultRef = useRef<HTMLDivElement | null>(null);
   // Sticky does not hold here (the page scrolls, not the pane), so bring a new result into view instead.
   useEffect(() => { if (p.last) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [p.last]);
-  const [group, setGroup] = useState<Group>('maya');
+  const { group, onGroup: setGroup } = p;
   const s = p.state;
   const user: RequesterId = group === 'devon' ? 'devon' : 'maya';
   const chat = s.chat.filter((m) => m.user === user).slice(-6);
@@ -63,7 +65,7 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
         </div>
         <div className="sds-persona-tabs">
           {GROUPS.map((g) => (
-            <button key={g.id} type="button" className={`sds-chip-btn ${group === g.id ? 'is-active' : ''}`} onClick={() => setGroup(g.id)}>{g.label}</button>
+            <button key={g.id} type="button" data-focus={`group:${g.id}`} className={`sds-chip-btn ${group === g.id ? 'is-active' : ''}`} onClick={() => setGroup(g.id)}>{g.label}</button>
           ))}
         </div>
       </header>
@@ -136,8 +138,8 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
                 {pr.checklist && <ul className="sds-muted">{pr.checklist.map((r) => <li key={r}>☐ {r}</li>)}</ul>}
                 {pr.status === 'PENDING' && (
                   <div className="sds-row">
-                    <button type="button" className="btn btn-primary" disabled={p.busy} onClick={() => p.onDecide(pr, pr.requiredApprover, 'approve', 'canonical')}>{PERSONAS[pr.requiredApprover].name.split(' ')[0]} approves{pr.webauthn ? ' (passkey)' : ''}</button>
-                    <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onDecide(pr, pr.requiredApprover, 'approve', 'agent_summary')}>Approve from the agent's summary</button>
+                    <button type="button" className="btn btn-primary" disabled={p.busy} data-focus={`decide:${pr.kind}:canonical`} onClick={() => p.onDecide(pr, pr.requiredApprover, 'approve', 'canonical')}>{PERSONAS[pr.requiredApprover].name.split(' ')[0]} approves{pr.webauthn ? ' (passkey)' : ''}</button>
+                    <button type="button" className="btn btn-secondary" disabled={p.busy} data-focus={`decide:${pr.kind}:agent_summary`} onClick={() => p.onDecide(pr, pr.requiredApprover, 'approve', 'agent_summary')}>Approve from the agent's summary</button>
                     <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onDecide(pr, pr.requester as ApproverId, 'approve', 'canonical')}>{PERSONAS[pr.requester].name.split(' ')[0]} approves own request</button>
                     <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onDecide(pr, pr.requiredApprover, 'reject', 'canonical')}>Reject</button>
                   </div>
@@ -145,8 +147,8 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
                 {pr.approvalToken && (
                   <div className="sds-row">
                     <span className="sds-muted sds-mono">token {pr.approvalToken.jti} · single use · {pr.approvalToken.consumed ? 'consumed' : 'unused'}</span>
-                    <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onReplay(pr, 'edited')}>Agent replays with edited args</button>
-                    <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onReplay(pr, 'reuse')}>Agent reuses the token</button>
+                    <button type="button" className="btn btn-secondary" disabled={p.busy} data-focus={`replay:${pr.kind}:edited`} onClick={() => p.onReplay(pr, 'edited')}>Agent replays with edited args</button>
+                    <button type="button" className="btn btn-secondary" disabled={p.busy} data-focus={`replay:${pr.kind}:reuse`} onClick={() => p.onReplay(pr, 'reuse')}>Agent reuses the token</button>
                   </div>
                 )}
               </div>
@@ -158,7 +160,7 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
           <div className="sds-list">
             <div className="sds-card"><div className="sds-title">Insider with database access</div><div className="sds-muted">Someone who can touch the log store or the bucket and wants to hide a payment.</div></div>
             {INSIDER_ACTIONS.map((a) => (
-              <div key={a.id} className="sds-card is-bad"><div className="sds-row"><span className="sds-title">{a.label}</span><button type="button" className="btn btn-primary" disabled={p.busy} onClick={() => p.onInsider(a.id)}>Do it</button></div></div>
+              <div key={a.id} className="sds-card is-bad"><div className="sds-row"><span className="sds-title">{a.label}</span><button type="button" className="btn btn-primary" disabled={p.busy} data-focus={`insider:${a.id}`} onClick={() => p.onInsider(a.id)}>Do it</button></div></div>
             ))}
             <Scenario id="pay_without_approval" user="maya" busy={p.busy} onRun={p.onRun} />
           </div>
@@ -168,10 +170,10 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
           <div className="sds-list">
             <div className="sds-card"><div className="sds-title"><ScrollText size={14} /> {PERSONAS.lee.name} · read-only. Every query is itself logged.</div>
               <div className="sds-row">
-                <button type="button" className="btn btn-primary" disabled={p.busy} onClick={() => p.onAudit('verify')}>Verify the ledger</button>
-                <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onAudit('sample')}>Sample 5 approvals</button>
-                <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onAudit('reconcile')}>Run reconciliation</button>
-                <button type="button" className="btn btn-secondary" disabled={p.busy} onClick={() => p.onAudit('export')}>Export ISO + SOX pack</button>
+                <button type="button" className="btn btn-primary" disabled={p.busy} data-focus="audit:verify" onClick={() => p.onAudit('verify')}>Verify the ledger</button>
+                <button type="button" className="btn btn-secondary" disabled={p.busy} data-focus="audit:sample" onClick={() => p.onAudit('sample')}>Sample 5 approvals</button>
+                <button type="button" className="btn btn-secondary" disabled={p.busy} data-focus="audit:reconcile" onClick={() => p.onAudit('reconcile')}>Run reconciliation</button>
+                <button type="button" className="btn btn-secondary" disabled={p.busy} data-focus="audit:export" onClick={() => p.onAudit('export')}>Export ISO + SOX pack</button>
               </div>
             </div>
             {s.evidence.sampled && <div className="sds-card"><div className="sds-title">Approval sample</div>{s.evidence.sampled.map((x) => <div key={x.approvalId} className="sds-mono">{x.approvalId} · {x.ok ? 'traced to executed action' : 'NOT traced'}</div>)}</div>}
