@@ -79,7 +79,7 @@ flowchart LR
 - `/status` reports `telemetry: { configured, sent, dropped, errors, lastStatus, lastError, lastSuccessAt }`. Export is best effort and counted, never blocking beyond `OTLP_FLUSH_TIMEOUT_MS`.
 - Terraform defaults `otlp_endpoint` and `otlp_auth_header_secret_id` to the live Grafana settings so a plain apply keeps export on.
 
-**Agent content (`agent.content/v1`).** Each `/agent/run` also queues one record with the prompt and reply text (`server/handler.ts`, `TelemetrySink.addContent`). Only bearer tokens and JWTs are stripped; prompt and lab data are kept as sent. It goes to Grafana as an OTLP log read by the admin-only "Agent content" dashboard and is never part of the decision events. Set `AGENT_CONTENT_CAPTURE=off` to stop it. The remote Agent Runtime onboarding path does not record content yet.
+**Agent content (`agent.content/v1`).** Each `/agent/run` also queues one record with the prompt and reply text (`server/handler.ts`, `TelemetrySink.addContent`). Only bearer tokens and JWTs are stripped; prompt and lab data are kept as sent. It goes to Grafana as an OTLP log read by the admin-only "Agent content" dashboard and is never part of the decision events. Set `AGENT_CONTENT_CAPTURE=off` to stop it. 
 
 ## Evidence store (J09 phase 3)
 

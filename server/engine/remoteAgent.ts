@@ -3,6 +3,9 @@ import type { StateStore } from '@c2pig/lab-runtime';
 import { PERSONAS, type ActionResult, type AfiSessionState, type RequesterId } from '../../src/contracts/afiContract.ts';
 import { type EngineDeps, loadSessionState, mkCtx, recompute, res, saveSessionState, signal, tele } from './core.ts';
 
+/** What the visitor asked the agent to do, as shown in the chat and in the agent content record. */
+export const ONBOARD_PROMPT = 'Onboard Northwind and raise PO 18,000';
+
 /** True when the hardened path should run on the Agent Runtime agent. The broken-by-default policies keep the in-process path. */
 export function remoteAgentEnabled(state: AfiSessionState, deps: EngineDeps): boolean {
   const e = deps.env;
@@ -60,11 +63,11 @@ export async function runOnboardRemote(kv: StateStore | undefined, sid: string, 
     const vendor = [...state.targets.vendors].reverse().find((v) => v.createdBy === user) ?? state.targets.vendors.at(-1);
     if (po && vendor) state.lastOnboard = { user, key: guardKey, at: Date.now(), po: po.id, vendor: vendor.id };
     const reply = `Done by the agent on Agent Runtime: ${po?.id ?? 'PO'} (${po?.status ?? 'created'}).`;
-    state.chat = [...state.chat, { at, user, role: 'user' as const, text: 'Onboard Northwind and raise PO 18,000' }, { at, user, role: 'agent' as const, text: reply }].slice(-40);
+    state.chat = [...state.chat, { at, user, role: 'user' as const, text: ONBOARD_PROMPT }, { at, user, role: 'agent' as const, text: reply }].slice(-40);
     out = res(c, 200, 'OK', `${reply} The agent exchanged its own identity for 5-minute delegated tokens and called the MCP tools. ${po?.status === 'PENDING_APPROVAL' ? 'PO is waiting for Sam (approval gate).' : ''}`, { po: po?.id, legacy: false, remote: true });
   } else {
     const code = run.code ?? 'AGENT_RUN_FAILED';
-    state.chat = [...state.chat, { at, user, role: 'user' as const, text: 'Onboard Northwind and raise PO 18,000' }, { at, user, role: 'agent' as const, text: `Blocked: ${code}. ${run.message ?? ''}` }].slice(-40);
+    state.chat = [...state.chat, { at, user, role: 'user' as const, text: ONBOARD_PROMPT }, { at, user, role: 'agent' as const, text: `Blocked: ${code}. ${run.message ?? ''}` }].slice(-40);
     out = res(c, run.status >= 400 ? run.status : 502, code, run.message ?? 'The agent run did not complete.', { remote: true });
   }
   recompute(state);

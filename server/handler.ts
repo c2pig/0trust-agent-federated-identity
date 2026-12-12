@@ -7,7 +7,7 @@ import {
 
 import { commitEvidence } from '../services/evidence/store.ts';
 import { type ExporterHealth, exporterHealth } from '../services/telemetry/sink.ts';
-import { remoteAgentEnabled, runOnboardRemote } from './engine/remoteAgent.ts';
+import { ONBOARD_PROMPT, remoteAgentEnabled, runOnboardRemote } from './engine/remoteAgent.ts';
 import { getServiceNowLastCall, resolveServiceNowCredentials, type SnLastCall } from '../services/targets/servicenow.ts';
 
 export type AfiRuntimeEnv = BaseCloudRunEnv & AfiEnv;
@@ -45,13 +45,12 @@ export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promi
   return { lab: 'agent-federated-identity', revision, signers: { token, approval, ledger }, agentIdentity: deps.verifier.mode, serviceNow, serviceNowLast, allReal: kmsReal && deps.verifier.mode === 'gcp-agent-identity' && serviceNow === 'pdi', telemetry: exporterHealth(env), evidence: { mode: deps.evidence?.store.mode ?? 'none', retentionDays: deps.evidence?.store.retentionDays ?? 0 } };
 }
 
-/** After the response is built: persist queued evidence first, then flush telemetry (so a failed evidence write is reported). Never throws. */
 /** Prompt and reply text of one agent run, for the admin-only Grafana content dashboard. Best effort: never changes the response. */
-function recordAgentContent(deps: EngineDeps, i: { sid: string; tp: string; user: string; scenario: string; result: { httpStatus: number; state: { chat: Array<{ role: 'user' | 'agent'; text: string }> } }; chatBefore: number }): void {
+function recordAgentContent(deps: EngineDeps, i: { sid: string; tp: string; user: string; scenario: string; result: { httpStatus: number; state: { chat: Array<{ role: 'user' | 'agent'; text: string }> } }; chatBefore?: number; prompt?: string; response?: string }): void {
   try {
-    const fresh = i.result.state.chat.slice(i.chatBefore);
-    const prompt = fresh.filter((m) => m.role === 'user').map((m) => m.text).join(' | ') || i.scenario.replace(/_/g, ' ');
-    const response = fresh.filter((m) => m.role === 'agent').map((m) => m.text).join(' | ');
+    const fresh = i.result.state.chat.slice(i.chatBefore ?? i.result.state.chat.length);
+    const prompt = i.prompt ?? (fresh.filter((m) => m.role === 'user').map((m) => m.text).join(' | ') || i.scenario.replace(/_/g, ' '));
+    const response = i.response ?? fresh.filter((m) => m.role === 'agent').map((m) => m.text).join(' | ');
     const status = i.result.httpStatus;
     deps.telemetry?.addContent({
       schema: 'agent.content/v1', at: new Date().toISOString(), lab: 'agent-federated-identity', trace_id: i.tp.split('-')[1] ?? '', session_id: i.sid, actor_user: i.user,
@@ -60,6 +59,7 @@ function recordAgentContent(deps: EngineDeps, i: { sid: string; tp: string; user
   } catch { /* telemetry never fails a request */ }
 }
 
+/** After the response is built: persist queued evidence first, then flush telemetry (so a failed evidence write is reported). Never throws. */
 export async function finishRequest(deps: EngineDeps): Promise<void> {
   const parts = (deps.tp ?? '').split('-');
   await commitEvidence(deps.evidence, { traceId: parts[1] ?? '0'.repeat(32), spanId: parts[2] }, deps.telemetry);
@@ -144,6 +144,7 @@ async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Pr
       if (!SCENARIO_IDS.has(scenario) || !USERS.has(user)) return bad('INVALID_SCENARIO');
       if (scenario === 'onboard_po' && remoteAgentEnabled(state, deps)) {
         const out = await runOnboardRemote(kv, sid, user as RequesterId, tp, deps);
+        recordAgentContent(deps, { sid, tp, user, scenario, result: out, prompt: ONBOARD_PROMPT, response: out.message });
         return Response.json(out, { status: out.httpStatus, headers });
       }
       const chatBefore = state.chat.length;
