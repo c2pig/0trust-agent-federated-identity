@@ -13,8 +13,10 @@ describe('guided request failures', () => {
   });
 
   it('labels refusals as intended and approvals as allowed', () => {
-    assert.equal(toneLabel('block'), 'Blocked, as intended');
-    assert.equal(toneLabel('ok'), 'Allowed');
+    assert.equal(toneLabel('block'), 'Refused, as expected, because');
+    assert.equal(toneLabel('ok'), 'Allowed, because');
+    assert.equal(toneLabel('block', false), 'Refused, as expected');
+    assert.doesNotMatch(toneLabel('error'), /expected/);
   });
 
   it('works without an error object', () => {
