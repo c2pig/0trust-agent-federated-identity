@@ -10,7 +10,7 @@
  * afi.evidence.session_bucket{result=fallback|ceiling}. It never fails the action.
  * Production: the same code with a longer retention and a lock is one Terraform variable on the shared bucket; nothing here changes.
  */
-import { getGcpAccessToken, type GcpAuthEnv } from '@c2pig/lab-runtime';
+import { getGcpAccessToken, type GcpAuthEnv, tracedFetch } from '@c2pig/lab-runtime';
 import { count } from '../telemetry/sink.ts';
 import type { EvidenceMode, EvidenceStore } from './store.ts';
 
@@ -49,7 +49,7 @@ export class SessionEvidenceStore implements EvidenceStore {
   }
 
   private async api(token: string, method: string, url: string, body?: unknown): Promise<Response> {
-    return this.fetchImpl(url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return tracedFetch('gcs', url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }, { fetchImpl: this.fetchImpl });
   }
 
   private async createAndLock(token: string): Promise<void> {

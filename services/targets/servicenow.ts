@@ -1,4 +1,4 @@
-import { getGcpAccessToken, type GcpAuthEnv } from '@c2pig/lab-runtime';
+import { getGcpAccessToken, type GcpAuthEnv, tracedFetch } from '@c2pig/lab-runtime';
 
 /** ServiceNow workflow layer: the real PDI when an integration user is configured, otherwise the in-memory clone. */
 export interface ServiceNowEnv extends GcpAuthEnv {
@@ -56,7 +56,7 @@ export async function resolveServiceNowCredentials(env: ServiceNowEnv, fetchImpl
     const token = await getGcpAccessToken(env);
     if (token) {
       const url = `https://secretmanager.googleapis.com/v1/projects/${env.GCP_PROJECT_ID}/secrets/${SERVICENOW_SECRET_ID}/versions/latest:access`;
-      const res = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
+      const res = await tracedFetch('secretmanager', url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) }, { fetchImpl });
       // 404 = no version added yet: stay on the clone quietly.
       if (res.ok) creds = parseCreds(atob(((await res.json()) as { payload?: { data?: string } }).payload?.data ?? ''));
       else if (res.status !== 404) console.warn(`[servicenow] Secret Manager read failed: HTTP ${res.status}; using clone`);
@@ -79,12 +79,12 @@ export async function createServiceNowRecord(
   const creds = await resolveServiceNowCredentials(env, fetchImpl);
   if (!creds || !env.SERVICENOW_INSTANCE_URL) return clone();
   try {
-    const res = await fetchImpl(`${env.SERVICENOW_INSTANCE_URL.replace(/\/$/, '')}/api/now/table/${table}`, {
+    const res = await tracedFetch('servicenow', `${env.SERVICENOW_INSTANCE_URL.replace(/\/$/, '')}/api/now/table/${table}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Basic ${btoa(`${creds.user}:${creds.password}`)}` },
       body: JSON.stringify(fields),
       signal: AbortSignal.timeout(6000)
-    });
+    }, { fetchImpl });
     if (!res.ok) throw new Error(`PDI_HTTP_${res.status}`);
     const body = (await res.json()) as { result?: { number?: string } };
     if (!body.result?.number) throw new Error('PDI_NO_NUMBER');

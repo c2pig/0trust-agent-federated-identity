@@ -1,6 +1,7 @@
 import type { EvidenceState, LedgerEvent, SealedBatch } from '../../src/contracts/afiContract.ts';
 import type { KmsSigner } from '../kms/signer.ts';
 import { canonicalJsonStringify, sha256Hex } from '../shared/crypto.ts';
+import { withModule } from '@c2pig/lab-runtime';
 
 export const GENESIS = '0'.repeat(64);
 export type NewLedgerEvent = Omit<LedgerEvent, 'seq' | 'at' | 'prev_hash' | 'hash' | 'sig'>;
@@ -17,7 +18,7 @@ export async function pseudonym(email: string): Promise<string> {
 }
 
 /** Append a hash-chained, KMS-signed row. The ledger writer can only append. */
-export async function appendLedger(ev: EvidenceState, signer: KmsSigner, e: NewLedgerEvent): Promise<LedgerEvent> {
+async function appendLedgerInner0(ev: EvidenceState, signer: KmsSigner, e: NewLedgerEvent): Promise<LedgerEvent> {
   const prev = ev.ledger.length ? ev.ledger[ev.ledger.length - 1] : null;
   const base = { seq: ev.ledger.length + 1, at: new Date().toISOString(), ...e, prev_hash: prev ? prev.hash : GENESIS };
   const hash = await sha256Hex(body(base));
@@ -82,4 +83,9 @@ export async function verifyBatches(ev: EvidenceState, signer: KmsSigner): Promi
     if (!(await signer.verify(b.sig)).valid) return false;
   }
   return true;
+}
+
+/** Module-level span for the service map: caller to ledger. */
+export function appendLedger(...args: Parameters<typeof appendLedgerInner0>) {
+  return withModule('ledger', () => appendLedgerInner0(...args));
 }

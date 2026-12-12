@@ -7,7 +7,7 @@
  * Without EVIDENCE_BUCKET (tests, the Pages fallback, local dev) an in-memory double is used and /status says so.
  * Demo choice (KB): a failed evidence write does not fail the action. It is counted and raised as a critical event.
  */
-import { getGcpAccessToken, type GcpAuthEnv } from '@c2pig/lab-runtime';
+import { getGcpAccessToken, type GcpAuthEnv, tracedFetch } from '@c2pig/lab-runtime';
 import type { LedgerEvent, SealedBatch } from '../../src/contracts/afiContract.ts';
 import { rid } from '../shared/crypto.ts';
 import { count, type TelemetrySink } from '../telemetry/sink.ts';
@@ -68,7 +68,7 @@ export class GcsEvidenceStore implements EvidenceStore {
     const token = await getGcpAccessToken(this.env);
     if (!token) throw new Error('no GCP access token');
     const url = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(this.bucket)}/o?uploadType=media&ifGenerationMatch=0&name=${encodeURIComponent(key)}`;
-    const res = await this.fetchImpl(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await tracedFetch('gcs', url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, { fetchImpl: this.fetchImpl });
     // 412: the object already exists. Keys embed the last hash, so it is the same evidence written by an earlier attempt.
     if (res.ok || res.status === 412) return;
     throw new Error(`evidence write failed: HTTP ${res.status}`);

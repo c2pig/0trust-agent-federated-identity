@@ -2,11 +2,12 @@
 import { sha256Hex } from '../../services/shared/crypto.ts';
 import { type Audience, type DelegatedClaims, PERSONAS, type RequesterId } from '../../src/contracts/afiContract.ts';
 import { type Ctx, type Denied, STATIC_KEY, emit, tele, withSpan } from './core.ts';
+import { withModule } from '@c2pig/lab-runtime';
 
 type GatewayResult = { ok: true; user?: RequesterId; claims?: DelegatedClaims } | Denied;
 
 /** Gateway decision with an engine span (target, scope needed, outcome; never the token). */
-export async function gatewayCheck(c: Ctx, token: string, target: Audience, needScope: string, amount?: number): Promise<GatewayResult> {
+async function gatewayCheckInner0(c: Ctx, token: string, target: Audience, needScope: string, amount?: number): Promise<GatewayResult> {
   return withSpan(c, 'gateway.decision', { 'gateway.target': target, 'gateway.scope_needed': needScope },
     () => gatewayInner(c, token, target, needScope, amount), (r) => (r.ok ? { outcome: 'OK', 'gateway.chain_depth': r.claims?.chain.depth } : { outcome: r.code, 'http.status_code': r.status }));
 }
@@ -44,4 +45,9 @@ export async function agentCredential(c: Ctx): Promise<string> {
   // Real mode: the deployed agent mints a token (the Broker caps token age at 5 minutes). Failure returns '' and the Broker denies.
   if (c.deps.agentCredentialSource) return c.deps.agentCredentialSource().catch(() => '');
   return c.deps.sandboxIdentity.issueCredential();
+}
+
+/** Module-level span for the service map: caller to gateway. */
+export function gatewayCheck(...args: Parameters<typeof gatewayCheckInner0>) {
+  return withModule('gateway', () => gatewayCheckInner0(...args));
 }

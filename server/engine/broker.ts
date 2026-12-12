@@ -4,13 +4,14 @@ import { canonicalJsonStringify, rid, sha256Hex } from '../../services/shared/cr
 import { AGENT, type Audience, type DelegatedClaims, ENTITLEMENTS, PERSONAS, type RequesterId, TOKEN_TTL_SECONDS } from '../../src/contracts/afiContract.ts';
 import { pseudonym } from '../../services/ledger/ledger.ts';
 import { type Ctx, type Denied, STATIC_KEY, emit, tele, withSpan } from './core.ts';
+import { withModule } from '@c2pig/lab-runtime';
 
 interface MintedToken { ok: true; token: string; claims: Partial<DelegatedClaims>; legacy: boolean }
 
 type ExchangeParams = { user: RequesterId; audience: string; scopes: string[]; taskId: string; purpose: string; maxAmount: number; credential: string | undefined; poMax?: number };
 
 /** Token exchange with an engine span: who asked (pseudonym), for which audience and scopes, and the outcome. */
-export async function brokerExchange(c: Ctx, p: ExchangeParams): Promise<MintedToken | Denied> {
+async function brokerExchangeInner0(c: Ctx, p: ExchangeParams): Promise<MintedToken | Denied> {
   c.taskId ??= p.taskId;
   return withSpan(c, 'broker.exchange', { 'broker.audience': p.audience, 'broker.requested_scope': p.scopes.join(' '), 'enduser.pseudo_id': await pseudonym(PERSONAS[p.user].email) },
     () => exchangeInner(c, p), (r) => (r.ok ? { outcome: 'OK', 'broker.granted_scope': String(r.claims.scope ?? ''), 'broker.legacy': r.legacy } : { outcome: r.code, 'http.status_code': r.status }));
@@ -68,4 +69,9 @@ async function exchangeInner(c: Ctx, p: ExchangeParams): Promise<MintedToken | D
   tele(c, { layer: 'broker', summary: `token-exchange aud=${p.audience} scope=[${granted.join(' ')}] ttl=${TOKEN_TTL_SECONDS}s`, httpStatus: 200, outcomeCode: 'OK' });
   await emit(c, p.user, { type: 'token.exchanged', system: 'broker', action: 'token.exchange', outcome: 'ok', args_digest: await sha256Hex(canonicalJsonStringify(claims.task)), task_id: p.taskId, chain: claims.chain, requested_scope: p.scopes.join(' '), granted_scope: granted.join(' ') });
   return { ok: true, token: jws, claims, legacy: false };
+}
+
+/** Module-level span for the service map: caller to broker. */
+export function brokerExchange(...args: Parameters<typeof brokerExchangeInner0>) {
+  return withModule('broker', () => brokerExchangeInner0(...args));
 }
