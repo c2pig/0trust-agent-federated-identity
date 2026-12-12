@@ -382,6 +382,12 @@
   color: var(--accent-amber-ink);
 }
 
+.guided-result.is-error {
+  border: 1px solid #f1b5b5;
+  background-color: #fdeeee;
+  color: #8a1f1f;
+}
+
 .guided-result-head {
   display: flex;
   flex-wrap: wrap;
