@@ -49,14 +49,14 @@ class ProcureAgent:
                     "purpose": "onboard vendor Northwind and raise PO", "maxAmount": 18000, **extra}
             r = http.post(f"{base_url}/agent-api/exchange", json=body, timeout=30,
                           headers={"Authorization": f"Bearer {self.mint_credential(audience)}"})
-            note_egress("/agent-api/exchange", "afi-p2p-exchange", r)
+            note_egress("/agent-api/exchange", "wb5-exchange", r)
             return r.status_code, body_of(r)
 
         def call_tool(name: str, token: str):
             r = http.post(f"{base_url}/agent-api/mcp", timeout=30,
                           headers={"x-afi-delegation": token, "x-session-id": session_id},
                           json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {"taskId": task_id}}})
-            note_egress("/agent-api/mcp", "afi-p2p-mcp", r)
+            note_egress("/agent-api/mcp", "wb5-mcp", r)
             return r.status_code, body_of(r)
 
         for target, scopes, tool, extra in (
