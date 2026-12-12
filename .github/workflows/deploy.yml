@@ -20,7 +20,7 @@ jobs:
       deployments: write
       id-token: write
       packages: read
-    uses: c2pig/0trust.dev/.github/workflows/reusable-lab-deploy.yml@04665180b5420a76229ec4f0d2a1c5e778adfd02 # main
+    uses: c2pig/0trust.dev/.github/workflows/reusable-lab-deploy.yml@073d1cee8eac01c95c01bfc5e6db4bee9f36bc98 # main
     with:
       lab_slug: agent-federated-identity
       pages_project_name: 0trust-agent-federated-identity
