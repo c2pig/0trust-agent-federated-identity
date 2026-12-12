@@ -149,8 +149,8 @@ describe('platform egress decisions become decision events (J08)', () => {
     const rt = createRuntime(env);
     let mode: 'deny' | 'allow' = 'deny';
     const agentInvoke = async () => mode === 'deny'
-      ? { ok: false, status: 403, code: 'EGRESS_DENIED', message: 'Egress request is not authorized', egress: [{ dest: '/agent-api/exchange', registry: 'afi-p2p-exchange', status: 403, decision: 'deny' }, { dest: '../bad', registry: 'x', status: 200, decision: 'allow' }] }
-      : { ok: false, status: 500, code: 'AGENT_RUN_FAILED', egress: [{ dest: '/agent-api/mcp', registry: 'afi-p2p-mcp', status: 200, decision: 'allow' }] };
+      ? { ok: false, status: 403, code: 'EGRESS_DENIED', message: 'Egress request is not authorized', egress: [{ dest: '/agent-api/exchange', registry: 'wb5-exchange', status: 403, decision: 'deny' }, { dest: '../bad', registry: 'x', status: 200, decision: 'allow' }] }
+      : { ok: false, status: 500, code: 'AGENT_RUN_FAILED', egress: [{ dest: '/agent-api/mcp', registry: 'wb5-mcp', status: 200, decision: 'allow' }] };
     const makeDeps = (e: AfiRuntimeEnv) => ({ ...toDeps(rt, e), agentInvoke });
     const post = (path: string, body: Record<string, unknown>) =>
       handleAfiRequest(new Request(`https://x.example/api/agent-federated-identity${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-session-id': 'e1' }, body: JSON.stringify({ session_id: 'e1', ...body }) }), env, makeDeps);

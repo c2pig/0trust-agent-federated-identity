@@ -18,7 +18,7 @@ interface EgressNote { dest: string; registry: string; status: number; decision:
 /** One operational event per platform decision (J08): the egress gateway verdict, and the Agent Registry entry that allowed the destination. */
 export function egressEvents(c: ReturnType<typeof mkCtx>, notes: EgressNote[] | undefined): void {
   for (const n of (notes ?? []).slice(0, 10)) {
-    if (!/^\/agent-api\/[a-z]+$/.test(n.dest) || !/^afi-p2p-[a-z]+$/.test(n.registry)) continue;
+    if (!/^\/agent-api\/[a-z]+$/.test(n.dest) || !/^wb5-[a-z]+$/.test(n.registry)) continue;
     const denied = n.decision === 'deny';
     signal(c, { type: denied ? 'egress.denied' : 'egress.allowed', system: 'agent-gateway', action: `egress ${n.dest}`, outcome: denied ? 'EGRESS_DENIED' : 'OK' });
     if (!denied) signal(c, { type: 'registry.resolved', system: 'agent-registry', action: n.registry, outcome: 'OK' });
