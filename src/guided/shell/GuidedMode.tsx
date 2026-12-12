@@ -244,7 +244,7 @@ export function GuidedMode<S extends GuidedStepBase>({
               )}
 
               {result && (
-                <div className={`guided-result is-${result.tone}`} id="tour-result" aria-live="polite">
+                <div className={`guided-result is-${result.tone}`} id="tour-result" role={result.tone === 'error' ? 'alert' : undefined} aria-live={result.tone === 'error' ? 'assertive' : 'polite'}>
                   <div className="guided-result-head">
                     <span className="guided-result-code">{result.code}</span>
                     <span>{toneLabel(result.tone)}</span>
