@@ -143,7 +143,9 @@ async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Pr
       const scenario = String(b.scenario || '') as AgentScenarioId;
       if (!SCENARIO_IDS.has(scenario) || !USERS.has(user)) return bad('INVALID_SCENARIO');
       if (scenario === 'onboard_po' && remoteAgentEnabled(state, deps)) {
+        const chatBeforeRemote = state.chat.length;
         const out = await runOnboardRemote(kv, sid, user as RequesterId, tp, deps);
+        recordAgentContent(deps, { sid, tp, user, scenario, result: out, chatBefore: chatBeforeRemote });
         return Response.json(out, { status: out.httpStatus, headers });
       }
       const chatBefore = state.chat.length;
