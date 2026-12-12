@@ -11,6 +11,7 @@ import { ForensicDrawer, type ForensicItem } from '../components/afi/ForensicDra
 import { GuidedMode } from '../guided/shell/GuidedMode.tsx';
 import { GuidedLocatedBanner, GuidedMissionCards, GuidedModeSwitch } from '../guided/shell/GuidedChrome.tsx';
 import { useGuidedFlow } from '../guided/shell/useGuidedFlow.ts';
+import { requestFailedResult } from '../guided/shell/guidedTypes.ts';
 import { AFI_MISSIONS, type AfiStep } from '../guided/afiMissions.ts';
 import { startAfiTour } from '../guided/afiTour.ts';
 
@@ -105,7 +106,9 @@ export const AfiPage: React.FC = () => {
     openTour: startAfiTour
   });
 
-  const runGuidedStep = async (step: AfiStep) => {
+  const runGuidedStep = (step: AfiStep) => guided.guard(step, () => runGuidedStepRaw(step));
+
+  const runGuidedStepRaw = async (step: AfiStep) => {
     const run = step.run;
     setBusy(true);
     try {
@@ -134,7 +137,11 @@ export const AfiPage: React.FC = () => {
         return;
       }
       const { status, data } = await call(path, body);
-      if (!data) return;
+      // A body without an outcome code is a gateway or login error, not a decision of the lab.
+      if (!data || (status >= 400 && !data.outcomeCode)) {
+        guided.record(step, requestFailedResult(data ? new Error(`HTTP ${status}`) : undefined));
+        return;
+      }
       const httpStatus = data.httpStatus ?? status;
       const text = data.message || (httpStatus < 400 ? step.resultNote || '' : '');
       guided.record(step, { code: `${httpStatus} ${data.outcomeCode ?? ''}`.trim(), tone: httpStatus >= 400 ? 'block' : 'ok', text });

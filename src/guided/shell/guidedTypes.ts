@@ -25,11 +25,14 @@ export interface GuidedMissionBase<S extends GuidedStepBase = GuidedStepBase> {
   steps: S[];
 }
 
+export type GuidedTone = 'ok' | 'block' | 'error';
+
 export interface GuidedResult {
   stepId: string;
   missionId: string;
   code: string;
-  tone: 'ok' | 'block';
+  /** `error` means the request itself failed (network, login redirect, bad body): nothing was decided and nothing latches. */
+  tone: GuidedTone;
   text: string;
 }
 
@@ -59,4 +62,21 @@ export function newlyDone<S extends WithDone>(m: GuidedMissionBase<S>, state: un
 /** Every step across all missions the state satisfies, in any order (used for the Free-style cards). */
 export function earnedSteps<S extends WithDone>(missions: GuidedMissionBase<S>[], state: unknown): string[] {
   return missions.flatMap((m) => m.steps.filter((s) => s.isDone(state)).map((s) => s.id));
+}
+
+/** Heading shown next to the result code. A refusal is a success for steps that expect one. */
+export function toneLabel(tone: GuidedTone): string {
+  if (tone === 'block') return 'Blocked, as intended';
+  if (tone === 'error') return 'Request failed, nothing was decided';
+  return 'Allowed';
+}
+
+/** Result for a click whose request never produced a usable answer, so the visitor sees it instead of a dead button. */
+export function requestFailedResult(error?: unknown): Pick<GuidedResult, 'code' | 'tone' | 'text'> {
+  const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
+  return {
+    code: 'REQUEST_FAILED',
+    tone: 'error',
+    text: `The lab did not answer this request${detail}. Your progress is kept. Try the step again, and if it repeats, reload the page or restart the mission.`
+  };
 }

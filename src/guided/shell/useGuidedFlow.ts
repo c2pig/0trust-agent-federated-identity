@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   earnedSteps,
   newlyDone,
+  requestFailedResult,
   type GuidedMissionBase,
   type GuidedResult,
   type GuidedStepBase,
@@ -82,6 +83,18 @@ export function useGuidedFlow<S extends StepWithDone>(opts: UseGuidedFlowOptions
       setStepResults((prev) => ({ ...prev, [step.id]: full }));
     },
     [missions, missionIndex]
+  );
+
+  /** Runs a step's request; a thrown error shows a "request failed" card instead of leaving a dead button. */
+  const guard = useCallback(
+    async (step: S, fn: () => Promise<void>) => {
+      try {
+        await fn();
+      } catch (err) {
+        record(step, requestFailedResult(err));
+      }
+    },
+    [record]
   );
 
   const nextMission = useCallback(async () => {
@@ -169,6 +182,7 @@ export function useGuidedFlow<S extends StepWithDone>(opts: UseGuidedFlowOptions
     stepResults,
     located,
     record,
+    guard,
     nextMission,
     restartMission,
     replay,
