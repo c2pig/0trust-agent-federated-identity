@@ -31,19 +31,33 @@ class ProcureAgent:
         task_id = "task_" + uuid.uuid4().hex[:12]
         http = requests.Session()
         steps: list[dict] = []
+        egress: list[dict] = []
+
+        def note_egress(dest: str, registry: str, r) -> None:
+            """Record what the platform egress gateway decided for this call (the gateway answers 403 as plain text when it blocks)."""
+            blocked = r.status_code == 403 and "Egress request is not authorized" in r.text
+            egress.append({"dest": dest, "registry": registry, "status": r.status_code, "decision": "deny" if blocked else "allow"})
+
+        def body_of(r) -> dict:
+            try:
+                return r.json()
+            except ValueError:
+                return {"error": "EGRESS_DENIED" if egress and egress[-1]["decision"] == "deny" else "BAD_RESPONSE", "message": r.text[:200]}
 
         def exchange(target: str, scopes: list[str], **extra):
             body = {"sessionId": session_id, "user": user, "audience": target, "scopes": scopes, "taskId": task_id,
                     "purpose": "onboard vendor Northwind and raise PO", "maxAmount": 18000, **extra}
             r = http.post(f"{base_url}/agent-api/exchange", json=body, timeout=30,
                           headers={"Authorization": f"Bearer {self.mint_credential(audience)}"})
-            return r.status_code, r.json()
+            note_egress("/agent-api/exchange", "afi-p2p-exchange", r)
+            return r.status_code, body_of(r)
 
         def call_tool(name: str, token: str):
             r = http.post(f"{base_url}/agent-api/mcp", timeout=30,
                           headers={"x-afi-delegation": token, "x-session-id": session_id},
                           json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {"taskId": task_id}}})
-            return r.status_code, r.json()
+            note_egress("/agent-api/mcp", "afi-p2p-mcp", r)
+            return r.status_code, body_of(r)
 
         for target, scopes, tool, extra in (
             ("servicenow", ["request:create", "task:update"], "servicenow_onboard_vendor", {}),
@@ -52,13 +66,13 @@ class ProcureAgent:
             status, ex = exchange(target, scopes, **extra)
             steps.append({"step": f"exchange {target}", "status": status})
             if status != 200:
-                return {"ok": False, "status": status, "code": ex.get("error"), "message": ex.get("message"), "steps": steps}
+                return {"ok": False, "status": status, "code": ex.get("error"), "message": ex.get("message"), "steps": steps, "egress": egress}
             status, out = call_tool(tool, ex["token"])
             steps.append({"step": tool, "status": status})
             if status != 200:
                 msg = (out.get("error") or {}).get("message", "")
-                return {"ok": False, "status": status, "code": msg.split(":")[0], "message": msg, "steps": steps}
-        return {"ok": True, "status": 200, "taskId": task_id, "steps": steps}
+                return {"ok": False, "status": status, "code": msg.split(":")[0], "message": msg, "steps": steps, "egress": egress}
+        return {"ok": True, "status": 200, "taskId": task_id, "steps": steps, "egress": egress}
 
     def register_operations(self) -> dict[str, list[str]]:
         return {"": ["mint_credential", "onboard_po"]}

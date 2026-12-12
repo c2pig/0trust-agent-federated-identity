@@ -5,6 +5,8 @@ import { handleAgentApi } from '../server/agentApi.ts';
 import { createDefaultSessionState, loadSessionState, saveSessionState, updatePolicies } from '../server/engine/afiEngine.ts';
 import { createRuntime, toDeps } from '../server/engine/runtime.ts';
 import type { AfiRuntimeEnv } from '../server/handler.ts';
+import { classify } from '../services/telemetry/reasonCodes.ts';
+import { counterValue } from '../services/telemetry/sink.ts';
 import { ALL_POLICIES_ON } from './missionFlow.ts';
 
 const ENV = { ENVIRONMENT: 'development', LAB_SLUG: 'agent-federated-identity', KMS_SANDBOX_FALLBACK: 'true', AGENT_IDENTITY_SANDBOX_FALLBACK: 'true', SERVICENOW_CLONE_ONLY: 'true' };
@@ -136,5 +138,30 @@ describe('agent API authenticates before it touches state', () => {
     const r = await handleAgentApi(new Request('https://x.example/agent-api/exchange', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${cred}` }, body: JSON.stringify({ sessionId: 's2', user: 'maya', audience: 'oracle', scopes: ['po:create'] }) }), env2, (e) => toDeps(rt2, e));
     assert.equal(r.status, 409);
     void rt;
+  });
+});
+
+describe('platform egress decisions become decision events (J08)', () => {
+  it('an egress denial reported by the agent is counted as EGRESS_DENIED and an allow also records the registry entry', async () => {
+    const { handleAfiRequest } = await import('../server/handler.ts');
+    const kv = new MemoryKvAdapter({ labSlug: 'agent-federated-identity' });
+    const env = { ...ENV, AGENT_API_ENABLED: 'true', AGENT_RUNS_REMOTE: 'true', AGENT_API_BASE_URL: 'https://run.example', STATE_KV: kv } as unknown as AfiRuntimeEnv;
+    const rt = createRuntime(env);
+    let mode: 'deny' | 'allow' = 'deny';
+    const agentInvoke = async () => mode === 'deny'
+      ? { ok: false, status: 403, code: 'EGRESS_DENIED', message: 'Egress request is not authorized', egress: [{ dest: '/agent-api/exchange', registry: 'afi-p2p-exchange', status: 403, decision: 'deny' }, { dest: '../bad', registry: 'x', status: 200, decision: 'allow' }] }
+      : { ok: false, status: 500, code: 'AGENT_RUN_FAILED', egress: [{ dest: '/agent-api/mcp', registry: 'afi-p2p-mcp', status: 200, decision: 'allow' }] };
+    const makeDeps = (e: AfiRuntimeEnv) => ({ ...toDeps(rt, e), agentInvoke });
+    const post = (path: string, body: Record<string, unknown>) =>
+      handleAfiRequest(new Request(`https://x.example/api/agent-federated-identity${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-session-id': 'e1' }, body: JSON.stringify({ session_id: 'e1', ...body }) }), env, makeDeps);
+    await post('/policy', { policies: ALL_POLICIES_ON });
+    const deniedBefore = counterValue('afi.decisions', { decision: 'deny', reason_code: 'EGRESS_DENIED', system: 'agent-gateway' });
+    const r = await post('/agent/run', { scenario: 'onboard_po', user: 'maya' });
+    assert.equal(r.status, 403);
+    assert.equal(counterValue('afi.decisions', { decision: 'deny', reason_code: 'EGRESS_DENIED', system: 'agent-gateway' }), deniedBefore + 1);
+    assert.equal(classify('EGRESS_DENIED').code, 'EGRESS_DENIED');
+    mode = 'allow';
+    await post('/agent/run', { scenario: 'onboard_po', user: 'devon' });
+    assert.equal(counterValue('afi.decisions', { decision: 'allow', reason_code: 'OK', system: 'agent-registry' }) >= 1, true);
   });
 });
