@@ -1,7 +1,7 @@
 /** Release 2.5 PR B: the onboarding run executed by the agent on Agent Runtime, not by the in-process scenario. */
 import type { StateStore } from '@c2pig/lab-runtime';
 import { PERSONAS, type ActionResult, type AfiSessionState, type RequesterId } from '../../src/contracts/afiContract.ts';
-import { type EngineDeps, loadSessionState, mkCtx, recompute, res, saveSessionState, tele } from './core.ts';
+import { type EngineDeps, loadSessionState, mkCtx, recompute, res, saveSessionState, signal, tele } from './core.ts';
 
 /** True when the hardened path should run on the Agent Runtime agent. The broken-by-default policies keep the in-process path. */
 export function remoteAgentEnabled(state: AfiSessionState, deps: EngineDeps): boolean {
@@ -10,7 +10,20 @@ export function remoteAgentEnabled(state: AfiSessionState, deps: EngineDeps): bo
     && state.policies.identity.agentIdentity && state.policies.identity.perTargetExchange;
 }
 
-interface AgentRun { ok: boolean; status: number; code?: string; message?: string; steps?: Array<{ step: string; status: number }> }
+interface AgentRun { ok: boolean; status: number; code?: string; message?: string; steps?: Array<{ step: string; status: number }>; egress?: EgressNote[] }
+
+/** What the platform egress gateway decided for one agent call, as reported by the agent. Advisory: the gateway's own log is the record. */
+interface EgressNote { dest: string; registry: string; status: number; decision: 'allow' | 'deny' }
+
+/** One operational event per platform decision (J08): the egress gateway verdict, and the Agent Registry entry that allowed the destination. */
+export function egressEvents(c: ReturnType<typeof mkCtx>, notes: EgressNote[] | undefined): void {
+  for (const n of (notes ?? []).slice(0, 10)) {
+    if (!/^\/agent-api\/[a-z]+$/.test(n.dest) || !/^afi-p2p-[a-z]+$/.test(n.registry)) continue;
+    const denied = n.decision === 'deny';
+    signal(c, { type: denied ? 'egress.denied' : 'egress.allowed', system: 'agent-gateway', action: `egress ${n.dest}`, outcome: denied ? 'EGRESS_DENIED' : 'OK' });
+    if (!denied) signal(c, { type: 'registry.resolved', system: 'agent-registry', action: n.registry, outcome: 'OK' });
+  }
+}
 
 export async function runOnboardRemote(kv: StateStore | undefined, sid: string, user: RequesterId, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const before = await loadSessionState(kv, sid, deps);
@@ -36,6 +49,7 @@ export async function runOnboardRemote(kv: StateStore | undefined, sid: string, 
   // The agent changed the session through /agent-api, so reload before adding the lab's own bookkeeping.
   const state = await loadSessionState(kv, sid, deps);
   const c = mkCtx(state, deps, tp);
+  egressEvents(c, run.egress);
   const at = new Date().toISOString();
   let out: ActionResult;
   if (run.ok) {

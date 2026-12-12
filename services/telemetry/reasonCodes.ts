@@ -67,6 +67,7 @@ export const REASON_CODES: Record<string, ReasonInfo> = {
   LEDGER_APPEND_FAILED: { decision: 'info', severity: 'critical', explain: 'A ledger write failed; the demo continued (fail open) and this needs attention.' },
   AGENT_UNAVAILABLE: { decision: 'info', severity: 'warn', explain: 'The Agent Runtime agent could not be reached.' },
   AGENT_RUN_FAILED: { decision: 'info', severity: 'warn', explain: 'The Agent Runtime agent run failed.' },
+  EGRESS_DENIED: { decision: 'deny', severity: 'warn', explain: 'The platform egress gateway blocked the agent: the destination is not in Agent Registry or the agent is not allowed to call it.' },
   INVALID_USER: { decision: 'deny', severity: 'info', explain: 'Unknown user.' },
   REQUEST_IN_PROGRESS: { decision: 'deny', severity: 'info', explain: 'An identical request is still running, so it was not started twice.' }
 };
