@@ -3,8 +3,9 @@ import { canonicalJsonStringify, rid, sha256Hex } from '../../services/shared/cr
 import { type ActionResult, type AfiSessionState, type ApproverId, PERSONAS, type Proposal } from '../../src/contracts/afiContract.ts';
 import { pseudonym } from '../../services/ledger/ledger.ts';
 import { type Ctx, type EngineDeps, emit, mkCtx, recompute, res, rootSpan, tele } from './core.ts';
+import { withModule } from '@c2pig/lab-runtime';
 
-export async function decideApproval(state: AfiSessionState, p: { proposalId: string; approver: ApproverId; decision: 'approve' | 'reject'; basis: 'canonical' | 'agent_summary' }, tp: string, deps: EngineDeps): Promise<ActionResult> {
+async function decideApprovalInner0(state: AfiSessionState, p: { proposalId: string; approver: ApproverId; decision: 'approve' | 'reject'; basis: 'canonical' | 'agent_summary' }, tp: string, deps: EngineDeps): Promise<ActionResult> {
   const c = mkCtx(state, deps, tp);
   const prop = state.proposals.find((x) => x.id === p.proposalId);
   c.taskId = prop?.approvalToken?.jti ?? prop?.id;
@@ -115,4 +116,9 @@ export async function replayApproval(state: AfiSessionState, p: { proposalId: st
   });
   recompute(state);
   return out;
+}
+
+/** Module-level span for the service map: caller to approval. */
+export function decideApproval(...args: Parameters<typeof decideApprovalInner0>) {
+  return withModule('approval', () => decideApprovalInner0(...args));
 }
