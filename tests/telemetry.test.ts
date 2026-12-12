@@ -75,7 +75,7 @@ describe('engine telemetry export', () => {
     const child = spans.find((s) => s.name === 'broker.exchange' && s.traceId === task.traceId);
     assert.equal(child?.parentSpanId, task.spanId);
 
-    const logs = engine('resourceLogs').flatMap((b) => b.resourceLogs[0].scopeLogs[0].logRecords) as any[];
+    const logs = (engine('resourceLogs').flatMap((b) => b.resourceLogs[0].scopeLogs[0].logRecords) as any[]).filter((l) => JSON.parse(l.body.stringValue).schema === 'afi.event/v1');
     const events = logs.map((l) => JSON.parse(l.body.stringValue));
     const codes = new Set(events.map((e) => e.reason_code));
     for (const c of ['SCOPE_ESCALATION', 'AUDIENCE_MISMATCH', 'SOD_VIOLATION', 'APPROVAL_CONSUMED', 'APPROVAL_ARGS_MISMATCH', 'CHAIN_REVOKED', 'LEDGER_TAMPER_DETECTED', 'EVIDENCE_GAP']) assert.ok(codes.has(c), `missing reason code ${c}`);
@@ -142,7 +142,7 @@ describe('ledger write failure (demo fails open)', () => {
       assert.equal(r.status, 200, 'the action must still succeed');
     } finally { KmsSigner.prototype.sign = orig; }
     assert.ok(counterValue('afi.ledger.appends', { result: 'failed' }) >= 1);
-    const events = engine('resourceLogs').flatMap((b) => b.resourceLogs[0].scopeLogs[0].logRecords).map((l: any) => JSON.parse(l.body.stringValue));
+    const events = engine('resourceLogs').flatMap((b) => b.resourceLogs[0].scopeLogs[0].logRecords).map((l: any) => JSON.parse(l.body.stringValue)).filter((e: any) => e.schema === 'afi.event/v1');
     const failed = events.find((e: any) => e.type === 'ledger.append_failed');
     assert.equal(failed.severity, 'critical');
     assert.equal(failed.reason_code, 'LEDGER_APPEND_FAILED');
