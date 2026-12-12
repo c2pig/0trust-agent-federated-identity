@@ -7,7 +7,17 @@
 import { buildOtlpHeaders, buildResourceAttributes, randomHex, redactSensitiveStrings, type OtlpAttribute, type OtlpEnv } from '@c2pig/lab-runtime';
 import type { CanonicalEvent } from './canonical.ts';
 
-export interface SinkEnv extends OtlpEnv { OTLP_FLUSH_TIMEOUT_MS?: string }
+export interface SinkEnv extends OtlpEnv { OTLP_FLUSH_TIMEOUT_MS?: string; AGENT_CONTENT_CAPTURE?: string }
+
+/** Prompt and response text of one agent run (agent.content/v1). Shown only on the admin-only Grafana dashboard, never in decision events. */
+export interface AgentContentRecord { schema: 'agent.content/v1'; at: string; lab: 'agent-federated-identity'; trace_id: string; session_id: string; actor_user: string; action: string; decision: string; reason_code: string; prompt: string; response: string }
+
+/** Bearer tokens and JWTs are the only thing removed: they could grant access to whoever reads the log. Prompts and lab data are kept as sent. */
+export function stripCredentials(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._~+\/=-]{16,}/gi, 'Bearer [token]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[jwt]');
+}
 type AttrValue = string | number | boolean | undefined;
 export type Attrs = Record<string, AttrValue>;
 
@@ -71,6 +81,7 @@ function toAttrs(a: Attrs): OtlpAttribute[] {
 export class TelemetrySink {
   private spans: SpanRecord[] = [];
   private events: CanonicalEvent[] = [];
+  private contents: AgentContentRecord[] = [];
   private env: SinkEnv;
   private fetchImpl: typeof fetch;
   constructor(env: SinkEnv, fetchImpl: typeof fetch = fetch) { this.env = env; this.fetchImpl = fetchImpl; }
@@ -79,8 +90,13 @@ export class TelemetrySink {
   newSpanId(): string { return randomHex(8); }
   addSpan(s: SpanRecord): void { this.spans.push(s); }
   addEvent(e: CanonicalEvent): void { this.events.push(e); stdoutLogger(structuredLogLine(e)); }
+  /** Queue one prompt/response record. Capture is on unless AGENT_CONTENT_CAPTURE=off. */
+  addContent(c: AgentContentRecord): void {
+    if (this.env.AGENT_CONTENT_CAPTURE === 'off') return;
+    this.contents.push({ ...c, prompt: stripCredentials(c.prompt).slice(0, 1000), response: stripCredentials(c.response).slice(0, 2000) });
+  }
   /** Test and flush helper: what is queued. */
-  pending(): { spans: SpanRecord[]; events: CanonicalEvent[] } { return { spans: this.spans, events: this.events }; }
+  pending(): { spans: SpanRecord[]; events: CanonicalEvent[]; contents: AgentContentRecord[] } { return { spans: this.spans, events: this.events, contents: this.contents }; }
 
   private resource(): OtlpAttribute[] {
     const name = this.env.OTEL_SERVICE_NAME || this.env.LAB_SLUG || 'agent-federated-identity';
@@ -110,14 +126,17 @@ export class TelemetrySink {
   }
 
   logsPayload() {
-    if (!this.events.length) return null;
+    if (!this.events.length && !this.contents.length) return null;
     const sev = { info: [9, 'INFO'], warn: [13, 'WARN'], critical: [21, 'FATAL'] } as const;
     return {
       resourceLogs: [{
         resource: { attributes: this.resource() },
         scopeLogs: [{
           scope: SCOPE,
-          logRecords: this.events.map((e) => {
+          logRecords: [...this.contents.map((c) => {
+            const t = nano(Date.parse(c.at));
+            return { timeUnixNano: t, observedTimeUnixNano: t, severityNumber: 9, severityText: 'INFO', traceId: c.trace_id, body: { stringValue: JSON.stringify(c) }, attributes: toAttrs({ 'event.name': 'agent.content', '0trust.session_id': c.session_id }) };
+          }), ...this.events.map((e) => {
             const [severityNumber, severityText] = sev[e.severity];
             const t = nano(Date.parse(e.at));
             return {
@@ -130,7 +149,7 @@ export class TelemetrySink {
                 '0trust.ledger_written': e.ledger.written, '0trust.ledger_seq': e.ledger.seq
               })
             };
-          })
+          })]
         }]
       }]
     };

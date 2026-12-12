@@ -46,6 +46,20 @@ export async function runtimeStatus(env: AfiRuntimeEnv, deps: EngineDeps): Promi
 }
 
 /** After the response is built: persist queued evidence first, then flush telemetry (so a failed evidence write is reported). Never throws. */
+/** Prompt and reply text of one agent run, for the admin-only Grafana content dashboard. Best effort: never changes the response. */
+function recordAgentContent(deps: EngineDeps, i: { sid: string; tp: string; user: string; scenario: string; result: { httpStatus: number; state: { chat: Array<{ role: 'user' | 'agent'; text: string }> } }; chatBefore: number }): void {
+  try {
+    const fresh = i.result.state.chat.slice(i.chatBefore);
+    const prompt = fresh.filter((m) => m.role === 'user').map((m) => m.text).join(' | ') || i.scenario.replace(/_/g, ' ');
+    const response = fresh.filter((m) => m.role === 'agent').map((m) => m.text).join(' | ');
+    const status = i.result.httpStatus;
+    deps.telemetry?.addContent({
+      schema: 'agent.content/v1', at: new Date().toISOString(), lab: 'agent-federated-identity', trace_id: i.tp.split('-')[1] ?? '', session_id: i.sid, actor_user: i.user,
+      action: i.scenario, decision: status >= 500 ? 'error' : status >= 400 ? 'deny' : 'allow', reason_code: status >= 400 ? String(status) : 'OK', prompt, response
+    });
+  } catch { /* telemetry never fails a request */ }
+}
+
 export async function finishRequest(deps: EngineDeps): Promise<void> {
   const parts = (deps.tp ?? '').split('-');
   await commitEvidence(deps.evidence, { traceId: parts[1] ?? '0'.repeat(32), spanId: parts[2] }, deps.telemetry);
@@ -132,7 +146,10 @@ async function route(request: Request, env: AfiRuntimeEnv, deps: EngineDeps): Pr
         const out = await runOnboardRemote(kv, sid, user as RequesterId, tp, deps);
         return Response.json(out, { status: out.httpStatus, headers });
       }
-      return reply(await runScenario(state, scenario, user as RequesterId, tp, deps));
+      const chatBefore = state.chat.length;
+      const result = await runScenario(state, scenario, user as RequesterId, tp, deps);
+      recordAgentContent(deps, { sid, tp, user, scenario, result, chatBefore });
+      return reply(result);
     });
     case '/approval/decide': return guardInflight(`${sid}|${path}|${JSON.stringify(b)}`, async () => {
       const approver = String(b.approver || '');
