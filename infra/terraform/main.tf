@@ -16,7 +16,7 @@ locals {
   agent_trust_domain = "agents.global.proj-${data.google_project.this.number}.system.id.goog"
   agent_issuer       = "https://sts.googleapis.com/v1/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${local.agent_trust_domain}"
   agent_real         = var.agent_engine_resource != ""
-  key_version_ids    = { for k, key in google_kms_crypto_key.signer : k => "${key.id}/cryptoKeyVersions/1" }
+  key_version_ids    = module.kms_signer.key_version_ids
 }
 
 data "google_project" "this" {
@@ -28,7 +28,7 @@ data "google_project" "this" {
 # Edge Access + 0trust-lab-router (lab.0trust.dev/*) are managed elsewhere and stay untouched.
 # ==============================================================================
 module "agent_federated_identity_pages" {
-  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloudflare-pages-lab?ref=v1.1.0"
+  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloudflare-pages-lab?ref=v1.2.0"
 
   cloudflare_account_id = var.cloudflare_account_id
   cloudflare_zone_id    = var.cloudflare_zone_id
@@ -62,66 +62,68 @@ resource "google_project_service" "lab_apis" {
 #   key-ledger-es256          : signs hash-chained ledger rows and sealed batches
 # Separate keys give separate IAM and blast radius. Key rings and keys cannot be deleted from GCP once created.
 # ==============================================================================
-resource "google_kms_key_ring" "agent_federated_identity" {
-  project  = var.gcp_project_id
-  name     = "kr-agent-p2p"
-  location = var.gcp_region
+module "kms_signer" {
+  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/kms-signer?ref=v1.2.0"
+
+  gcp_project_id = var.gcp_project_id
+  gcp_region     = var.gcp_region
+  key_ring_name  = "kr-agent-p2p"
+
+  keys = {
+    token    = { name = "key-delegated-token-es256" }
+    approval = { name = "key-approval-es256" }
+    ledger   = { name = "key-ledger-es256" }
+  }
+
+  iam_bindings = {
+    for k in keys(local.signing_keys) : k => {
+      key    = k
+      role   = "roles/cloudkms.signerVerifier"
+      member = "serviceAccount:${module.cloud_run_lab.service_account_email}"
+    }
+  }
+
+  labels = {
+    environment = var.environment
+    lab         = "agent-federated-identity"
+  }
 
   depends_on = [google_project_service.lab_apis]
 }
 
-resource "google_kms_crypto_key" "signer" {
-  for_each = local.signing_keys
-
-  name     = each.value
-  key_ring = google_kms_key_ring.agent_federated_identity.id
-  purpose  = "ASYMMETRIC_SIGN"
-
-  version_template {
-    algorithm        = "EC_SIGN_P256_SHA256"
-    protection_level = "SOFTWARE"
-  }
-
-  labels = {
-    managed-by  = "terraform"
-    environment = var.environment
-    lab         = "agent-federated-identity"
-  }
+moved {
+  from = google_kms_key_ring.agent_federated_identity
+  to   = module.kms_signer.google_kms_key_ring.this
 }
 
-# Keys and grants were separate resources before; these keep state in place (no destroy, no re-create).
 moved {
-  from = google_kms_crypto_key.delegated_token_signer
-  to   = google_kms_crypto_key.signer["token"]
-}
-moved {
-  from = google_kms_crypto_key.approval_signer
-  to   = google_kms_crypto_key.signer["approval"]
-}
-moved {
-  from = google_kms_crypto_key.ledger_signer
-  to   = google_kms_crypto_key.signer["ledger"]
-}
-moved {
-  from = google_kms_crypto_key_iam_member.runtime_token_signer
-  to   = google_kms_crypto_key_iam_member.runtime_signer["token"]
-}
-moved {
-  from = google_kms_crypto_key_iam_member.runtime_approval_signer
-  to   = google_kms_crypto_key_iam_member.runtime_signer["approval"]
-}
-moved {
-  from = google_kms_crypto_key_iam_member.runtime_ledger_signer
-  to   = google_kms_crypto_key_iam_member.runtime_signer["ledger"]
+  from = google_kms_crypto_key.signer["token"]
+  to   = module.kms_signer.google_kms_crypto_key.this["token"]
 }
 
-# Keyless (SA IAM) access, scoped to this lab's runtime service account only (sign + read public key).
-resource "google_kms_crypto_key_iam_member" "runtime_signer" {
-  for_each = local.signing_keys
+moved {
+  from = google_kms_crypto_key.signer["approval"]
+  to   = module.kms_signer.google_kms_crypto_key.this["approval"]
+}
 
-  crypto_key_id = google_kms_crypto_key.signer[each.key].id
-  role          = "roles/cloudkms.signerVerifier"
-  member        = "serviceAccount:${module.cloud_run_lab.service_account_email}"
+moved {
+  from = google_kms_crypto_key.signer["ledger"]
+  to   = module.kms_signer.google_kms_crypto_key.this["ledger"]
+}
+
+moved {
+  from = google_kms_crypto_key_iam_member.runtime_signer["token"]
+  to   = module.kms_signer.google_kms_crypto_key_iam_member.bindings["token"]
+}
+
+moved {
+  from = google_kms_crypto_key_iam_member.runtime_signer["approval"]
+  to   = module.kms_signer.google_kms_crypto_key_iam_member.bindings["approval"]
+}
+
+moved {
+  from = google_kms_crypto_key_iam_member.runtime_signer["ledger"]
+  to   = module.kms_signer.google_kms_crypto_key_iam_member.bindings["ledger"]
 }
 
 # ==============================================================================
@@ -130,8 +132,7 @@ resource "google_kms_crypto_key_iam_member" "runtime_signer" {
 # lab_slug "agent-federated-identity" -> SA sa-lab-agent-p2p, Firestore keys lab:agent-federated-identity:<sid> (1h TTL).
 # ==============================================================================
 module "cloud_run_lab" {
-  # Pinned to the merge commit of managed-infrastructure #74 (v1.1.0 + ignore deploy-stamped labels and client fields).
-  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloud-run-lab?ref=344d99207b45363da4d58bc752ae7bbd4ecaefc7"
+  source = "git::https://github.com/c2pig/managed-infrastructure.git//modules/cloud-run-lab?ref=v1.2.0"
 
   gcp_project_id                 = var.gcp_project_id
   gcp_region                     = var.gcp_region
