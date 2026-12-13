@@ -91,41 +91,6 @@ module "kms_signer" {
   depends_on = [google_project_service.lab_apis]
 }
 
-moved {
-  from = google_kms_key_ring.agent_federated_identity
-  to   = module.kms_signer.google_kms_key_ring.this
-}
-
-moved {
-  from = google_kms_crypto_key.signer["token"]
-  to   = module.kms_signer.google_kms_crypto_key.this["token"]
-}
-
-moved {
-  from = google_kms_crypto_key.signer["approval"]
-  to   = module.kms_signer.google_kms_crypto_key.this["approval"]
-}
-
-moved {
-  from = google_kms_crypto_key.signer["ledger"]
-  to   = module.kms_signer.google_kms_crypto_key.this["ledger"]
-}
-
-moved {
-  from = google_kms_crypto_key_iam_member.runtime_signer["token"]
-  to   = module.kms_signer.google_kms_crypto_key_iam_member.bindings["token"]
-}
-
-moved {
-  from = google_kms_crypto_key_iam_member.runtime_signer["approval"]
-  to   = module.kms_signer.google_kms_crypto_key_iam_member.bindings["approval"]
-}
-
-moved {
-  from = google_kms_crypto_key_iam_member.runtime_signer["ledger"]
-  to   = module.kms_signer.google_kms_crypto_key_iam_member.bindings["ledger"]
-}
-
 # ==============================================================================
 # Plane 2 · Broker, Gateway, Approval, Ledger, ServiceNow and Oracle API (zerotrust-lab-agent-p2p · min=0)
 # Entry service called by 0trust-lab-router (CLOUD_RUN_ORIGIN_AGENT_FEDERATED_IDENTITY).
