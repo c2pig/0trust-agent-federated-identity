@@ -1,6 +1,6 @@
 import React from 'react';
 import { Shield } from 'lucide-react';
-import { StatusBadge } from '@c2pig/lab-shell';
+import { StatusBadge, SurfaceCard } from '@c2pig/lab-shell';
 import { AGENT, type AfiSessionState, type Policies, type RequesterId } from '../../contracts/afiContract.ts';
 import type { PolicyPatch } from '../../guided/afiMissions.ts';
 import type { ForensicItem } from './ForensicDrawer.tsx';
@@ -63,17 +63,34 @@ export const ControlPlane: React.FC<ControlPlaneProps> = ({ state, secName, tab,
         )}
         {tab === 'federation' && (
           <div className="sds-list">
-            <div className="sds-card">
-              <div className="sds-title">Exchange timeline</div>
-              {state.exchanges.length === 0 && <div className="sds-muted">No exchanges yet. Ask the agent to onboard a vendor.</div>}
-              <table className="sds-table"><tbody>
-                {state.exchanges.slice(0, 12).map((x) => (
-                  <tr key={x.id} onClick={() => onInspect({ title: `Exchange ${x.id}`, httpStatus: x.httpStatus, outcomeCode: x.outcomeCode, subtitle: x.reason, sections: [{ title: 'Exchange', value: x }, ...(state.tokens.find((t) => t.jti === x.jti) ? [{ title: 'Delegated token (signature elided)', value: state.tokens.find((t) => t.jti === x.jti) }] : [])] })} style={{ cursor: 'pointer' }}>
-                    <td>{time(x.at)}</td><td>{x.user}</td><td className="sds-mono">aud={x.audience}</td><td className="sds-mono">{x.granted.join(' ') || '—'}</td><td>{x.expiresInSec ? `${x.expiresInSec}s` : ''}</td><td><StatusBadge tone={x.httpStatus >= 400 ? 'blocked' : x.outcomeCode === 'OK' ? 'allowed' : 'neutral'} mono>{x.httpStatus} {x.outcomeCode}</StatusBadge></td>
-                  </tr>
-                ))}
-              </tbody></table>
-            </div>
+            <SurfaceCard
+              title="Exchange timeline"
+              flush={state.exchanges.length > 0}
+            >
+              {state.exchanges.length === 0 ? (
+                <div className="sds-muted">No exchanges yet. Ask the agent to onboard a vendor.</div>
+              ) : (
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>User</th>
+                      <th>Audience</th>
+                      <th>Scopes</th>
+                      <th>TTL</th>
+                      <th>Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.exchanges.slice(0, 12).map((x) => (
+                      <tr key={x.id} onClick={() => onInspect({ title: `Exchange ${x.id}`, httpStatus: x.httpStatus, outcomeCode: x.outcomeCode, subtitle: x.reason, sections: [{ title: 'Exchange', value: x }, ...(state.tokens.find((t) => t.jti === x.jti) ? [{ title: 'Delegated token (signature elided)', value: state.tokens.find((t) => t.jti === x.jti) }] : [])] })} style={{ cursor: 'pointer' }}>
+                        <td className="mono tabular">{time(x.at)}</td><td>{x.user}</td><td className="mono">aud={x.audience}</td><td className="mono">{x.granted.join(' ') || '—'}</td><td className="mono tabular">{x.expiresInSec ? `${x.expiresInSec}s` : ''}</td><td><StatusBadge tone={x.httpStatus >= 400 ? 'blocked' : x.outcomeCode === 'OK' ? 'allowed' : 'neutral'} mono size="sm">{x.httpStatus} {x.outcomeCode}</StatusBadge></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </SurfaceCard>
             <div className="sds-card">
               <div className="sds-title">Revoke a delegation chain</div>
               <div className="sds-muted">Kills every descendant token of one user's session. Other users are unaffected.</div>
