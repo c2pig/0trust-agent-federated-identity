@@ -20,7 +20,7 @@ export interface UseGuidedFlowOptions<S extends StepWithDone> {
   state: unknown;
   /** Puts the lab back to its starting state. Called before every mission and on replay. */
   reset: () => Promise<boolean | void>;
-  /** Opens the tab or persona that holds the control (Free-style is already switched on). */
+  /** Opens the tab or persona that holds the control (Self-drive is already switched on). */
   navigate: (step: S) => void;
   /** Opens the tour for the current mode. */
   openTour: (mode: LabMode) => void;
@@ -35,7 +35,8 @@ export function useGuidedFlow<S extends StepWithDone>(opts: UseGuidedFlowOptions
   const modeKey = `${storagePrefix}.labMode`;
   const [mode, setModeState] = useState<LabMode>(() => {
     try {
-      return window.localStorage.getItem(modeKey) === 'free' ? 'free' : 'guided';
+      const stored = window.localStorage.getItem(modeKey);
+      return stored === 'self-drive' || stored === 'free' ? 'self-drive' : 'guided';
     } catch {
       return 'guided';
     }
@@ -68,7 +69,7 @@ export function useGuidedFlow<S extends StepWithDone>(opts: UseGuidedFlowOptions
     if (add.length > 0) setCompleted((prev) => new Set([...prev, ...add]));
   }, [state, missionIndex, completed, missions]);
 
-  // Free-style cards latch too, so a later step cannot turn an earned mission red.
+  // Self-drive cards latch too, so a later step cannot turn an earned mission red.
   useEffect(() => {
     const now = earnedSteps(missions, state);
     if (now.some((id) => !earned.has(id))) setEarned((prev) => new Set([...prev, ...now]));
@@ -131,16 +132,16 @@ export function useGuidedFlow<S extends StepWithDone>(opts: UseGuidedFlowOptions
 
   const locate = useCallback(
     (step: S) => {
-      setMode('free');
+      setMode('self-drive');
       navigate(step);
       setLocated({ ids: step.focusIds, from: step.label, nonce: Date.now() });
     },
     [navigate, setMode]
   );
 
-  // Highlight the located control once Free-style has rendered it.
+  // Highlight the located control once Self-drive has rendered it.
   useEffect(() => {
-    if (!located || mode !== 'free') return;
+    if (!located || mode !== 'self-drive') return;
     let cleanup: (() => void) | null = null;
     const timer = window.setTimeout(() => {
       const els = located.ids

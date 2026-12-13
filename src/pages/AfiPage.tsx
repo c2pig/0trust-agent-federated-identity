@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Columns2, Monitor, RotateCcw, Shield } from 'lucide-react';
-import { RoleSwitcherBar, XRayTelemetryDrawer, useVerifiedUser, type ObservabilitySpan, type RoleSeatItem } from '@c2pig/lab-shell';
+import {
+  RoleSwitcherBar,
+  SegmentedControl,
+  WorkbenchHeader,
+  XRayTelemetryDrawer,
+  useVerifiedUser,
+  type ObservabilitySpan,
+  type RoleSeatItem
+} from '@c2pig/lab-shell';
 import {
   API_PREFIX, EMPTY_AUDIT, cloneDefaultPolicies,
   type AfiSessionState, type AgentScenarioId, type ApproverId, type InsiderAction, type Proposal, type RequesterId
@@ -159,24 +167,46 @@ export const AfiPage: React.FC = () => {
   const showSec = viewMode !== 'desk';
 
   return (
-    <div className="sds-shell">
-      <header className="sds-topbar">
-        <div className="sds-topbar-left">
-          <Shield size={20} style={{ color: 'var(--accent-primary)' }} />
-          <span style={{ fontSize: 'var(--text-lg)', fontWeight: 'var(--weight-bold)' }}>Finance · Auditable procurement agents</span>
-        </div>
-        <div className="sds-topbar-right">
-          <GuidedModeSwitch mode={guided.mode} onChange={guided.setMode} onTour={() => startAfiTour(guided.mode)} />
-          {guided.mode === 'free' && (<>
-          <div className="sds-segmented sds-desktop-toggle" role="group" aria-label="Workspace layout mode">
-            {([['split', Columns2, 'Split View'], ['desk', Monitor, 'Procurement Desk Only'], ['control-plane', Shield, 'Control Plane Only']] as const).map(([id, Icon, label]) => (
-              <button key={id} type="button" className={`sds-segmented-btn ${viewMode === id ? 'is-active' : ''}`} onClick={() => setViewMode(id)}><Icon size={14} /><span>{label}</span></button>
-            ))}
-          </div>
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={onReset}><RotateCcw size={14} /><span>Reset Session</span></button>
-          </>)}
-        </div>
-      </header>
+    <div className="wb-shell">
+      <WorkbenchHeader
+        title="Finance · Auditable procurement agents"
+        icon={<Shield size={18} style={{ color: 'var(--accent-primary)', flexShrink: 0 }} />}
+        backHref="/"
+        backLabel="All Labs"
+        actions={
+          <>
+            <GuidedModeSwitch
+              mode={guided.mode}
+              onChange={guided.setMode}
+              onTour={() => startAfiTour(guided.mode)}
+            />
+            {guided.mode === 'self-drive' && (
+              <>
+                <SegmentedControl<ViewMode>
+                  className="wb-desktop-only"
+                  ariaLabel="Workspace layout mode"
+                  value={viewMode}
+                  onChange={setViewMode}
+                  options={[
+                    { id: 'split', label: 'Split View', icon: <Columns2 size={14} /> },
+                    { id: 'desk', label: 'Procurement Desk', icon: <Monitor size={14} /> },
+                    { id: 'control-plane', label: 'Control Plane', icon: <Shield size={14} /> }
+                  ]}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy}
+                  onClick={onReset}
+                >
+                  <RotateCcw size={13} />
+                  <span>Reset Session</span>
+                </button>
+              </>
+            )}
+          </>
+        }
+      />
       {guided.mode === 'guided' ? (
         <GuidedMode
           finish={{
@@ -193,43 +223,43 @@ export const AfiPage: React.FC = () => {
           onLocate={guided.locate}
           onNextMission={guided.nextMission}
           onRestartMission={guided.restartMission}
-          onOpenFreeStyle={() => guided.setMode('free')}
+          onOpenSelfDrive={() => guided.setMode('self-drive')}
           onReplay={guided.replay}
         />
       ) : (
-      <>
-      <GuidedMissionCards missions={AFI_MISSIONS} earned={guided.earned} />
-      {guided.located && <GuidedLocatedBanner from={guided.located.from} onBack={() => guided.setMode('guided')} />}
-      <div className="sds-mobile-switcher">
-        <RoleSwitcherBar seats={seats} activeSeatId={mobileSeat} onSelectSeat={setMobileSeat} currentUserName={verifiedUser.name} ariaLabel="Switch between the Procurement Desk and the Agent Control Plane" />
-      </div>
-      <main className="sds-workspace">
-        <div className={viewMode === 'split' ? 'sds-split-grid' : 'sds-single-grid'}>
-          {showDesk && (
-            <div className={mobileSeat === 'desk' ? '' : 'hidden-mobile'}>
-              <DeskPane
-                state={state} busy={busy} last={last} group={group} onGroup={setGroup}
-                onRun={(scenario: AgentScenarioId, user: RequesterId) => op(`${user} → ${scenario}`, '/agent/run', { scenario, user })}
-                onDecide={(p: Proposal, approver: ApproverId, decision, basis) => op(`${approver} ${decision} ${p.kind} (${basis})`, '/approval/decide', { proposalId: p.id, approver, decision, basis })}
-                onReplay={(p: Proposal, mode) => op(`agent replays approval (${mode})`, '/approval/replay', { proposalId: p.id, mode })}
-                onInsider={(action: InsiderAction) => op(`insider → ${action}`, '/insider', { action })}
-                onAudit={(action) => op(`Lee → audit ${action}`, '/audit', { action })}
-              />
+        <>
+          <GuidedMissionCards missions={AFI_MISSIONS} earned={guided.earned} onLocateStep={guided.locate} />
+          {guided.located && <GuidedLocatedBanner from={guided.located.from} onBack={() => guided.setMode('guided')} />}
+          <div className="wb-container wb-mobile-switcher">
+            <RoleSwitcherBar seats={seats} activeSeatId={mobileSeat} onSelectSeat={setMobileSeat} currentUserName={verifiedUser.name} ariaLabel="Switch between the Procurement Desk and the Agent Control Plane" />
+          </div>
+          <main className="wb-container wb-workspace">
+            <div className={viewMode === 'split' ? 'wb-split-grid' : 'wb-single-grid'}>
+              {showDesk && (
+                <div className={mobileSeat === 'desk' ? '' : 'wb-hidden-mobile'}>
+                  <DeskPane
+                    state={state} busy={busy} last={last} group={group} onGroup={setGroup}
+                    onRun={(scenario: AgentScenarioId, user: RequesterId) => op(`${user} → ${scenario}`, '/agent/run', { scenario, user })}
+                    onDecide={(p: Proposal, approver: ApproverId, decision, basis) => op(`${approver} ${decision} ${p.kind} (${basis})`, '/approval/decide', { proposalId: p.id, approver, decision, basis })}
+                    onReplay={(p: Proposal, mode) => op(`agent replays approval (${mode})`, '/approval/replay', { proposalId: p.id, mode })}
+                    onInsider={(action: InsiderAction) => op(`insider → ${action}`, '/insider', { action })}
+                    onAudit={(action) => op(`Lee → audit ${action}`, '/audit', { action })}
+                  />
+                </div>
+              )}
+              {showSec && (
+                <div className={mobileSeat === 'sec' ? '' : 'wb-hidden-mobile'}>
+                  <ControlPlane
+                    state={state} secName={verifiedUser.name} tab={tab} onTab={setTab} busy={busy}
+                    onPolicy={(patch: PolicyPatch) => sec('/policy', { policies: patch })}
+                    onRevoke={(user) => sec('/revoke', { user })} onUnrevoke={(user) => sec('/unrevoke', { user })}
+                    onSeal={() => sec('/evidence/seal', {})} onInspect={setInspected}
+                  />
+                </div>
+              )}
             </div>
-          )}
-          {showSec && (
-            <div className={mobileSeat === 'sec' ? '' : 'hidden-mobile'}>
-              <ControlPlane
-                state={state} secName={verifiedUser.name} tab={tab} onTab={setTab} busy={busy}
-                onPolicy={(patch: PolicyPatch) => sec('/policy', { policies: patch })}
-                onRevoke={(user) => sec('/revoke', { user })} onUnrevoke={(user) => sec('/unrevoke', { user })}
-                onSeal={() => sec('/evidence/seal', {})} onInspect={setInspected}
-              />
-            </div>
-          )}
-        </div>
-      </main>
-      </>
+          </main>
+        </>
       )}
       <ForensicDrawer item={inspected} onClose={() => setInspected(null)} />
       <XRayTelemetryDrawer spans={spans} onClear={() => setSpans([])} />

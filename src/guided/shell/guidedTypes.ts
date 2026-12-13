@@ -5,10 +5,10 @@ export interface GuidedStepBase {
   who: string;
   /** Job role of the person acting, so a visitor knows which seat they are in. */
   role: string;
-  /** Plain-words place of the control in Free-style. */
+  /** Plain-words place of the control in Self-drive. */
   where: string;
   actionLabel: string;
-  /** data-focus ids to highlight in Free-style. */
+  /** data-focus ids to highlight in Self-drive. */
   focusIds: string[];
 }
 
@@ -36,7 +36,7 @@ export interface GuidedResult {
   text: string;
 }
 
-export type LabMode = 'guided' | 'free';
+export type LabMode = 'guided' | 'self-drive';
 
 export function currentStep<S extends GuidedStepBase>(m: GuidedMissionBase<S>, completed: ReadonlySet<string>): S | null {
   return m.steps.find((s) => !completed.has(s.id)) ?? null;
@@ -59,7 +59,7 @@ export function newlyDone<S extends WithDone>(m: GuidedMissionBase<S>, state: un
   return out;
 }
 
-/** Every step across all missions the state satisfies, in any order (used for the Free-style cards). */
+/** Every step across all missions the state satisfies, in any order (used for the Self-drive cards). */
 export function earnedSteps<S extends WithDone>(missions: GuidedMissionBase<S>[], state: unknown): string[] {
   return missions.flatMap((m) => m.steps.filter((s) => s.isDone(state)).map((s) => s.id));
 }
