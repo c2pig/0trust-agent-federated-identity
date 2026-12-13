@@ -160,7 +160,7 @@ export const AfiPage: React.FC = () => {
 
   const pending = state.proposals.filter((x) => x.status === 'PENDING').length;
   const seats: RoleSeatItem<MobileSeat>[] = [
-    { id: 'desk', name: 'Maya / Devon / Sam / Priya / Lee', roleLabel: 'Procurement Desk · Task Screen', appLabel: 'Agent chat + ServiceNow + Oracle ERP', badge: pending > 0 ? { text: `${pending} Pending`, tone: 'crimson', pulse: true } : null },
+    { id: 'desk', name: 'Procurement Desk (5)', roleLabel: 'Task Screen', appLabel: 'Agent chat + ServiceNow + Oracle ERP', badge: pending > 0 ? { text: `${pending} Pending`, tone: 'crimson', pulse: true } : null },
     { id: 'sec', name: verifiedUser.name || 'Agent IAM owner', roleLabel: 'Agent Control Plane', appLabel: 'Identity · Federation · Controls · Evidence', isAssignedSecurityRole: true }
   ];
   const showDesk = viewMode !== 'control-plane';
