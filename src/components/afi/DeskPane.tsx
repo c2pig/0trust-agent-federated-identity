@@ -54,29 +54,29 @@ export const DeskPane: React.FC<DeskPaneProps> = (p) => {
   const pending = s.proposals;
 
   return (
-    <section className="sds-pane" aria-label="Procurement Desk">
-      <header className="sds-pane-header is-ops-header">
+    <section className="wb-pane" aria-label="Procurement Desk">
+      <header className="wb-pane-header wb-pane-header--ops">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Bot size={18} />
+          <Bot size={18} style={{ color: 'var(--surface-header-ops-accent)', flexShrink: 0 }} />
           <div>
-            <div className="sds-title">Procurement Desk · Task Screen</div>
-            <div className="sds-muted">FinCore · ServiceNow ({s.serviceNowMode === 'pdi' ? 'real PDI' : 'clone'}) · Oracle ERP (clone)</div>
+            <div className="wb-pane-title">Procurement Desk · Task Screen</div>
+            <div className="wb-pane-subtitle">FinCore · ServiceNow ({s.serviceNowMode === 'pdi' ? 'real PDI' : 'clone'}) · Oracle ERP (clone)</div>
           </div>
         </div>
-        <div className="sds-persona-tabs">
+        <div className="ds-segmented sds-persona-tabs" role="group" aria-label="Procurement Desk Seat" style={{ flexShrink: 0, flexWrap: 'wrap' }}>
           {GROUPS.map((g) => (
-            <button key={g.id} type="button" data-focus={`group:${g.id}`} className={`sds-chip-btn ${group === g.id ? 'is-active' : ''}`} onClick={() => setGroup(g.id)}>{g.label}</button>
+            <button key={g.id} type="button" data-focus={`group:${g.id}`} aria-pressed={group === g.id} className={`ds-segmented-btn ${group === g.id ? 'is-active' : ''}`} onClick={() => setGroup(g.id)}>{g.label}</button>
           ))}
         </div>
       </header>
-      <div className="sds-pane-body">
+      <div className="wb-pane-body">
         {p.last && (() => {
           const bad = p.last.httpStatus >= 400;
           // A 200 that only succeeded because a control is off is allowed but unsafe: amber, never a plain green success.
           const unsafe = !bad && /ACCEPTED_|SELF_APPROVED|BANK_CHANGED|MATCHED_MISMATCH|wildcard|shared service account/i.test(`${p.last.outcomeCode} ${p.last.message ?? ''}`);
           return (
             // Sticky so the result stays in view when the clicked task is far down the list.
-            <div className={`sds-card ${bad ? 'is-bad' : unsafe ? '' : 'is-good'}`} role="status" ref={resultRef} style={{ ...(unsafe ? { borderLeft: '3px solid #d97706' } : {}) }}>
+            <div className={`sds-card ${bad ? 'is-bad' : unsafe ? '' : 'is-good'}`} role="status" ref={resultRef} style={{ ...(unsafe ? { borderLeft: '3px solid var(--accent-amber)' } : {}) }}>
               <div className="sds-row">
                 <StatusBadge tone={unsafe ? 'warn' : tone(p.last.httpStatus)} mono>{bad ? 'Blocked' : unsafe ? 'Allowed, but unsafe' : 'Allowed'} · HTTP {p.last.httpStatus} · {p.last.outcomeCode}</StatusBadge>
                 <span className="sds-muted">{p.last.label}</span>

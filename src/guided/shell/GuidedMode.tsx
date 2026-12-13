@@ -22,7 +22,7 @@ export interface GuidedModeProps<S extends GuidedStepBase> {
   onLocate: (step: S) => void;
   onNextMission: () => void;
   onRestartMission: () => void;
-  onOpenFreeStyle: () => void;
+  onOpenSelfDrive: () => void;
   onReplay: () => void;
 }
 
@@ -61,7 +61,7 @@ export function GuidedMode<S extends GuidedStepBase>({
   onLocate,
   onNextMission,
   onRestartMission,
-  onOpenFreeStyle,
+  onOpenSelfDrive,
   onReplay
 }: GuidedModeProps<S>): React.ReactElement {
   const [openStepId, setOpenStepId] = React.useState<string | null>(null);
@@ -179,7 +179,7 @@ export function GuidedMode<S extends GuidedStepBase>({
                               <dd>
                                 <span>{s.where}</span>
                                 <button type="button" className="guided-where" onClick={() => onLocate(s)}>
-                                  Show in Free-style
+                                  Show in Self-drive
                                   <ExternalLink size={11} />
                                 </button>
                               </dd>
@@ -224,7 +224,7 @@ export function GuidedMode<S extends GuidedStepBase>({
                         <dd>
                           <span>{step.where}</span>
                           <button type="button" className="guided-where" onClick={() => onLocate(step)}>
-                            Show in Free-style
+                            Show in Self-drive
                             <ExternalLink size={11} />
                           </button>
                         </dd>
@@ -270,7 +270,7 @@ export function GuidedMode<S extends GuidedStepBase>({
 
               <div className="guided-quiet">
                 <span>
-                  <b>Not part of this mission:</b> {mission.quiet} They stay available: open Free-style to try them.
+                  <b>Not part of this mission:</b> {mission.quiet} They stay available: open Self-drive to try them.
                 </span>
                 {!verified && (
                   <button type="button" className="guided-link" disabled={busy} onClick={onRestartMission}>
@@ -297,9 +297,9 @@ export function GuidedMode<S extends GuidedStepBase>({
                 ))}
               </ul>
               <div className="guided-actions">
-                <button type="button" className="btn btn-dark guided-run" onClick={onOpenFreeStyle}>
+                <button type="button" className="btn btn-dark guided-run" onClick={onOpenSelfDrive}>
                   <Compass size={15} />
-                  <span>Keep exploring in Free-style</span>
+                  <span>Keep exploring in Self-drive</span>
                 </button>
                 <button type="button" className="btn btn-secondary guided-run" onClick={onReplay}>
                   Replay this lab

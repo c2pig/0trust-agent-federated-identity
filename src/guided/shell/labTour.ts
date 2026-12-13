@@ -21,8 +21,8 @@ export function modeSwitchStep(missionCount: number): DriveStep {
   return {
     element: '#tour-mode-switch',
     popover: {
-      title: 'Guided or Free-style',
-      description: `Guided walks you through ${missionCount} missions, one step at a time. Free-style opens the full console with every control. You can switch at any time and your progress is kept.`
+      title: 'Guided or Self-drive',
+      description: `Guided walks you through ${missionCount} missions, one step at a time. Self-drive opens the full console with every control. You can switch at any time and your progress is kept.`
     }
   };
 }

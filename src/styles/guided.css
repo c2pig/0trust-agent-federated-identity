@@ -293,7 +293,7 @@
 .guided-step.is-done .guided-step-dot {
   background-color: var(--accent-emerald);
   border-color: var(--accent-emerald);
-  color: #ffffff;
+  color: var(--bg-surface);
 }
 
 .guided-step-label {
@@ -383,9 +383,9 @@
 }
 
 .guided-result.is-error {
-  border: 1px solid #f1b5b5;
-  background-color: #fdeeee;
-  color: #8a1f1f;
+  border: 1px solid var(--accent-crimson-border);
+  background-color: var(--accent-crimson-dim);
+  color: var(--accent-crimson-ink);
 }
 
 .guided-result-head {
@@ -529,7 +529,7 @@
   text-decoration-thickness: 2px;
 }
 
-/* Free-style: the control a guided step pointed to */
+/* Self-drive: the control a guided step pointed to */
 @keyframes located-pulse {
   0%, 100% { box-shadow: 0 0 0 3px var(--accent-primary-border); }
   50% { box-shadow: 0 0 0 7px var(--accent-primary-dim); }
@@ -564,7 +564,7 @@
   }
 }
 
-/* Mode switch (Guided | Free-style) */
+/* Mode switch (Guided | Self-drive) */
 .guided-mode-switch {
   display: inline-flex;
   padding: 2px;
@@ -605,7 +605,7 @@
   justify-content: flex-end;
 }
 
-/* Compact mission cards for Free-style */
+/* Compact mission cards for Self-drive */
 .guided-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));

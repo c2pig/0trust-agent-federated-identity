@@ -30,20 +30,20 @@ export const ControlPlane: React.FC<ControlPlaneProps> = ({ state, secName, tab,
   const p = state.policies;
   const ev = state.evidence;
   return (
-    <section className="sds-pane" aria-label="Agent Control Plane">
-      <header className="sds-pane-header is-sec-header">
+    <section className="wb-pane" aria-label="Agent Control Plane">
+      <header className="wb-pane-header wb-pane-header--sec">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Shield size={18} style={{ color: 'var(--surface-header-sec-accent, #059669)' }} />
+          <Shield size={18} style={{ color: 'var(--surface-header-sec-accent)', flexShrink: 0 }} />
           <div>
-            <div className="sds-title">{secName ?? 'Agent IAM & Security Owner'} · Agent Control Plane (You)</div>
-            <div className="sds-muted">identity: {state.identityMode} · token signer: {state.signerMode}</div>
+            <div className="wb-pane-title">{secName ?? 'Agent IAM & Security Owner'} · Agent Control Plane (You)</div>
+            <div className="wb-pane-subtitle">identity: {state.identityMode} · token signer: {state.signerMode}</div>
           </div>
         </div>
-        <div className="sds-tabs" role="tablist">
-          {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`sds-tab ${tab === id ? 'is-active' : ''}`} onClick={() => onTab(id)}>{label}</button>)}
-        </div>
       </header>
-      <div className="sds-pane-body">
+      <div className="wb-tabs" role="tablist">
+        {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`wb-tab ${tab === id ? 'is-active' : ''}`} onClick={() => onTab(id)}>{label}</button>)}
+      </div>
+      <div className="wb-pane-body">
         {tab === 'identity' && (
           <div className="sds-list">
             <div className="sds-card">
