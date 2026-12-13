@@ -1,4 +1,5 @@
 import type { BaseCloudRunEnv } from '@c2pig/lab-runtime';
+import { verifyRouterAuth } from '@c2pig/lab-runtime/routerToken';
 import { handleAfiRequest, type AfiRuntimeEnv } from '../../../server/handler.ts';
 import { createRuntime, toDeps, type Runtime } from '../../../server/engine/runtime.ts';
 
@@ -9,30 +10,16 @@ import { createRuntime, toDeps, type Runtime } from '../../../server/engine/runt
  */
 let rt: Runtime | null = null;
 
-/**
- * Constant-time SHA-256 comparison for X-Lab-Router-Secret using WebCrypto.
- */
-async function isValidRouterSecret(provided: string | null, expected: string | undefined): Promise<boolean> {
-  if (!provided || !expected) return false;
-  const enc = new TextEncoder();
-  const [aBuf, bBuf] = await Promise.all([
-    crypto.subtle.digest('SHA-256', enc.encode(provided)),
-    crypto.subtle.digest('SHA-256', enc.encode(expected))
-  ]);
-  const a = new Uint8Array(aBuf);
-  const b = new Uint8Array(bBuf);
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a[i] ^ b[i];
-  }
-  return diff === 0;
-}
-
 export async function onRequest(context: { request: Request; env: BaseCloudRunEnv }): Promise<Response> {
-  if (context.env.ENVIRONMENT === 'production' || Boolean(context.env.LAB_ROUTER_SECRET)) {
-    const valid = await isValidRouterSecret(context.request.headers.get('x-lab-router-secret'), context.env.LAB_ROUTER_SECRET);
-    if (!valid) {
+  if (context.env.ENVIRONMENT === 'production' || Boolean(context.env.LAB_ROUTER_SECRET) || Boolean(context.env.ROUTER_JWKS_URL)) {
+    const auth = await verifyRouterAuth({
+      headers: context.request.headers,
+      labSlug: 'agent-federated-identity',
+      expectedSecret: context.env.LAB_ROUTER_SECRET,
+      jwksUrl: context.env.ROUTER_JWKS_URL,
+      expectedIssuer: context.env.ROUTER_TOKEN_ISSUER
+    });
+    if (!auth.ok) {
       return Response.json({ error: 'FORBIDDEN_DIRECT_ORIGIN' }, { status: 403 });
     }
   }
