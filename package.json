@@ -6,13 +6,13 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n web,api \"npm run dev:web\" \"npm run dev:api\"",
-    "dev:web": "vite --host 0.0.0.0 --port 5188",
+    "dev:web": "vite --host 127.0.0.1 --port 5188",
     "dev:api": "API_PORT=6188 ENVIRONMENT=development tsx watch server/index.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "build": "npm run typecheck && vite build && npm run build:server",
     "build:server": "esbuild server/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist-server/index.mjs",
     "test": "node --test tests/*.test.ts",
-    "preview": "vite preview --host 0.0.0.0 --port 4188",
+    "preview": "vite preview --host 127.0.0.1 --port 4188",
     "smoke": "node scripts/smoke.ts",
     "e2e": "playwright test"
   },
@@ -35,6 +35,11 @@
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^5.6.3",
-    "vite": "^5.4.11"
+    "vite": "^6.4.6"
+  },
+  "overrides": {
+    "@c2pig/lab-shell": {
+      "vite": "$vite"
+    }
   }
 }
