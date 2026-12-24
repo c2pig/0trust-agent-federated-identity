@@ -41,11 +41,6 @@ variable "firestore_collection" {
   description = "Firestore Native collection for session state storage (keys lab:agent-federated-identity:<sid>, 1h TTL)."
 }
 
-variable "lab_router_secret_id" {
-  type        = string
-  description = "Secret Manager secret ID for LAB_ROUTER_SECRET."
-}
-
 variable "deployer_service_account_email" {
   type        = string
   description = "Deployer service account email (sa-deploy-agent-federated-identity)."
